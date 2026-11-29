@@ -4606,13 +4606,24 @@ function traiterCodeScan(texte){
   s.pause=true; s.carte=num;
   afficherPanneauScan(num);
 }
+// Mois (YYYY-MM) déjà payés par cette carte à un culte enregistré (même source que « Ont payé »)
+function moisDejaPayesCarte(num){
+  const set=new Set();
+  load(SK_ANJ_H).forEach(function(h){
+    (h.enveloppes||[]).forEach(function(e){ if(e.carte===num) set.add(e.mois); });
+  });
+  return set;
+}
 function afficherPanneauScan(num){
   const m=load(SK_ANJ_M).find(function(x){return x.num===num;});
   const base=(document.getElementById('env-mois')||{}).value||moisActuel();
   const annee=base.slice(0,4);
-  // Les 12 mois de l'année du mois choisi ; « Autre mois » pour une autre année
-  const mois=[]; for(let k=1;k<=12;k++) mois.push(annee+'-'+String(k).padStart(2,'0'));
+  // 6 mois avant, le mois choisi, et 6 mois après (13 cases) ; « Autre mois » pour le reste
+  const mois=[], [by,bm]=base.split('-').map(Number);
+  for(let k=-6;k<=6;k++){ const d=new Date(by,bm-1+k,1); mois.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')); }
   const deja=function(ym){return enveloppesJour.some(function(e){return e.carte===num&&e.mois===ym;});};
+  // Mois déjà payés à un culte précédent : grisés, mais toujours cochables (erreur passée ou second paiement)
+  const payeAvant=moisDejaPayesCarte(num);
   let avert='';
   if(!m) avert='⚠️ Carte n°'+num+' absente de la liste des membres : la ligne sera signalée en orange.';
   else if(m.actif===false) avert='⚠️ Cette carte est désactivée dans la liste des membres : la ligne sera signalée en orange.';
@@ -4624,13 +4635,14 @@ function afficherPanneauScan(num){
     <div style="font-size:12px;font-weight:600;margin-bottom:6px">Mois payé(s) :</div>
     <div id="scan-mois" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px">
       ${mois.map(function(ym){
-        const d=deja(ym);
-        return `<label style="display:flex;align-items:center;gap:4px;border:1.5px solid ${d?'#ccc':'var(--vert)'};border-radius:8px;padding:7px 5px;font-size:14px;${d?'color:#999;background:#f2f2f2':''}">
-          <input type="checkbox" value="${ym}" ${d?'disabled':''} ${!d&&ym===base?'checked':''}>${moisCourt(ym,annee)}${d?' ✓':''}</label>`;
+        const d=deja(ym), av=!d&&payeAvant.has(ym);
+        return `<label style="display:flex;align-items:center;gap:4px;border:1.5px solid ${d?'#ccc':(av?'#aaa':'var(--vert)')};border-radius:8px;padding:7px 5px;font-size:14px;${d||av?'color:#999;background:#f2f2f2':''}">
+          <input type="checkbox" value="${ym}" ${d?'disabled':''} ${!d&&!av&&ym===base?'checked':''}>${moisCourt(ym,annee)}${d?' ✓':(av?' ✓ <small style="font-size:10px">déjà</small>':'')}</label>`;
       }).join('')}
     </div>
     <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;font-size:12px">Autre mois : <input type="month" id="scan-autre-mois" style="flex:1"></div>
-    ${nbDeja?`<div style="font-size:11px;color:#666;margin-bottom:8px">✓ = déjà compté pour cette carte aujourd'hui.</div>`:''}
+    ${nbDeja?`<div style="font-size:11px;color:#666;margin-bottom:8px">✓ = déjà compté pour cette carte aujourd'hui (non cochable).</div>`:''}
+    ${payeAvant.size?`<div style="font-size:11px;color:#666;margin-bottom:8px">Gris « déjà » = payé à un culte précédent : tu peux quand même le cocher.</div>`:''}
     <div style="display:flex;gap:8px">
       <button type="button" class="btn btn-vert" style="margin:0;flex:2" onclick="validerScanCarte()">✅ Valider</button>
       <button type="button" class="btn btn-gris" style="margin:0;flex:1" onclick="reprendreScan(msgAnnulScan())">✖ Annuler</button>
@@ -4699,11 +4711,15 @@ async function validerScanCarte(){
   const parNom=s.mode==='nom';
   const alerte=!m?'carte '+num+' scannée mais absente de la liste des membres'
     :(m.actif===false?'carte '+num+(parNom?' choisie par nom':' scannée')+' mais désactivée dans la liste des membres':'');
-  const doublons=[];
+  const doublons=[], dejaAvant=[];
+  const payeAvant=moisDejaPayesCarte(num);
   let aAjouter=[];
   choisis.sort().forEach(function(ym){
     if(enveloppesJour.some(function(e){return e.carte===num&&e.mois===ym;})) doublons.push(moisLabel(ym));
-    else aAjouter.push({carte:num,mois:ym});
+    else {
+      aAjouter.push({carte:num,mois:ym});
+      if(payeAvant.has(ym)) dejaAvant.push(moisLabel(ym));
+    }
   });
   // Envoi aux autres téléphones
   let autresTel=[], echec='';
@@ -4730,6 +4746,7 @@ async function validerScanCarte(){
   if(autresTel.length||echec) bipScan(false);
   reprendreScan((ajoutes?'✅ Carte '+num+(m&&m.nom?' — '+esc(m.nom):'')+' : '+ajoutes+' mois ajouté'+(ajoutes>1?'s':'')+'.':'')
     +(doublons.length?' ⚠️ Déjà compté sur ce téléphone : '+esc(doublons.join(', '))+'.':'')
+    +(dejaAvant.length?' ℹ️ Déjà payé à un culte précédent (ajouté quand même) : '+esc(dejaAvant.join(', '))+'.':'')
     +(autresTel.length?' ⚠️ Déjà scanné par un autre téléphone : '+esc(autresTel.map(function(x){return moisLabel(x.mois)+' ('+nomCompte(x.par)+')';}).join(', '))+'.':'')
     +(echec&&ajoutes?'<br><span style="color:#ffb3a7">⚠️ Non envoyé aux autres téléphones ('+esc(echec)+') : gardé sur ce téléphone seulement.</span>':''));
 }
