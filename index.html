@@ -230,7 +230,7 @@ body{font-family:'Inter',sans-serif;background:var(--gris1);color:var(--texte);p
 .btn-wa{background:#25d366;color:white;}
 .btn-excel{background:#1e8449;color:white;}
 .btn-pdf{background:#e74c3c;color:white;}
-.btn-gris{background:var(--surf);border:1.5px solid var(--gris2);color:var(--texte2);}
+.btn-gris{background:var(--tint-bleu);border:1.5px solid var(--bleu);color:var(--bleu);}
 .info-bar{font-size:12px;padding:8px 12px;border-radius:8px;margin-bottom:8px;}
 .info-bar.bleu{background:var(--tint-bleu);border-left:3px solid var(--bleu);color:var(--bleu);}
 .info-bar.orange{background:var(--tint-jaune);border-left:3px solid var(--orange);color:var(--orange);}
@@ -1205,7 +1205,7 @@ input[readonly].champ-montant{background:var(--gris1);color:var(--texte2);}
 
 /* ── Bouton « Scanner les cartes » en haut de Gestion ── */
 .btn-scan-qr{justify-content:flex-start;gap:14px;padding:10px 14px;margin-bottom:10px;background:var(--bleu);color:#fff;text-align:left;}
-.scan-qr-icone{display:flex;background:#fff;color:var(--bleu);padding:5px;border-radius:7px;flex-shrink:0;}
+.scan-qr-icone{display:flex;background:var(--or);color:#fff;padding:5px;border-radius:7px;flex-shrink:0;}
 .scan-qr-texte{display:flex;flex-direction:column;line-height:1.3;}
 .scan-qr-texte b{font-size:16px;font-weight:700;}
 .scan-qr-texte small{font-size:12px;font-weight:400;opacity:.85;}
@@ -1215,8 +1215,8 @@ body.role-diacre_journal #scan-duo{display:none !important;}
 #scan-duo .btn-scan-qr{margin:0;min-width:0;overflow:hidden;height:100%;box-sizing:border-box;}
 #scan-duo .scan-qr-texte{min-width:0;}
 /* 25/11/2026 : « Chercher un nom » a la même taille que « Scanner les cartes » */
-.btn-scan-nom{background:#fff;color:var(--bleu);border:2px solid var(--bleu);}
-.btn-scan-nom .scan-qr-icone{background:var(--bleu);color:#fff;font-size:22px;width:38px;height:38px;align-items:center;justify-content:center;box-sizing:border-box;}
+.btn-scan-nom{background:var(--vert);color:#fff;border:2px solid var(--or);}
+.btn-scan-nom .scan-qr-icone{background:var(--or);color:#fff;font-size:22px;width:38px;height:38px;align-items:center;justify-content:center;box-sizing:border-box;}
 .btn-scan-nom .scan-qr-texte b{font-size:16px;line-height:1.3;}
 @media (max-width:420px){ #scan-duo .btn-scan-qr{gap:10px;padding:10px;} #scan-duo .scan-qr-texte b{font-size:14px;} #scan-duo .scan-qr-icone svg{width:30px;height:30px;} #scan-duo .btn-scan-nom .scan-qr-icone{width:34px;height:34px;font-size:20px;} }
 .nom-res{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:#fff;border:1.5px solid #dfe3ea;border-radius:10px;padding:10px 12px;margin-bottom:6px;font:inherit;font-size:15px;color:#1e1e1e;cursor:pointer;}
