@@ -1438,6 +1438,16 @@ body.lecture-seule [onclick*="import-input"]{display:none !important;}
 .ctl-table th{color:var(--texte2);font-weight:600}
 .ctl-groupe{border:1px solid var(--gris2);border-radius:9px;padding:10px;margin-bottom:10px}
 .ctl-item{border-top:1px dashed var(--gris2);padding:8px 0}
+
+/* ── THÈME SOMBRE (suit le réglage de l'appareil) ─────────── */
+/* Réglage manuel (bouton) : html.theme-sombre / html.theme-clair ; sans classe = réglage de l'appareil */
+@media (prefers-color-scheme: dark){
+  html:not(.theme-clair){filter:invert(1) hue-rotate(180deg);background:#000;}
+  html:not(.theme-clair) img,html:not(.theme-clair) video,html:not(.theme-clair) canvas,html:not(.theme-clair) .qr-img{filter:invert(1) hue-rotate(180deg);}
+}
+html.theme-sombre{filter:invert(1) hue-rotate(180deg);background:#000;}
+html.theme-sombre img,html.theme-sombre video,html.theme-sombre canvas,html.theme-sombre .qr-img{filter:invert(1) hue-rotate(180deg);}
+#fk-theme-btn{position:fixed;right:10px;bottom:10px;z-index:10000;padding:6px 10px;border-radius:16px;border:1.5px solid #888;background:rgba(255,255,255,.92);color:#222;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit;box-shadow:0 2px 6px rgba(0,0,0,.2);}
 </style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"></script>
@@ -10663,6 +10673,38 @@ initCorrectionAnjDate();
   if(err) new MutationObserver(function(){
     if(err.textContent.trim()){ err.classList.remove('fk-secoue'); void err.offsetWidth; err.classList.add('fk-secoue'); }
   }).observe(err, {childList:true, characterData:true, subtree:true});
+})();
+</script>
+<script>
+/* Bouton de thème : Auto (appareil) → Sombre → Clair */
+(function(){
+  var cles = {auto:'Auto', sombre:'Sombre', clair:'Clair'};
+  var ordre = ['auto','sombre','clair'];
+  var etat = 'auto';
+  try { etat = localStorage.getItem('fkma_theme') || 'auto'; } catch(e){}
+  if(!cles[etat]) etat = 'auto';
+  var btn = null;
+  function appliquer(){
+    var h = document.documentElement;
+    h.classList.remove('theme-sombre','theme-clair');
+    if(etat === 'sombre') h.classList.add('theme-sombre');
+    if(etat === 'clair') h.classList.add('theme-clair');
+    if(btn) btn.textContent = 'Thème : ' + cles[etat];
+  }
+  function creer(){
+    btn = document.createElement('button');
+    btn.id = 'fk-theme-btn';
+    btn.type = 'button';
+    btn.addEventListener('click', function(){
+      etat = ordre[(ordre.indexOf(etat) + 1) % ordre.length];
+      try { localStorage.setItem('fkma_theme', etat); } catch(e){}
+      appliquer();
+    });
+    document.body.appendChild(btn);
+    appliquer();
+  }
+  appliquer();
+  if(document.body) creer(); else document.addEventListener('DOMContentLoaded', creer);
 })();
 </script>
 </body>
