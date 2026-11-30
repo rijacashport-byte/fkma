@@ -5590,6 +5590,45 @@ function suiviResume(which,aff,tot){
   if(e) e.textContent=(aff===tot)?tot+' membre(s)':aff+' sur '+tot+' affiché(s)';
 }
 
+// Indicateur d'assiduité au paiement : pour chaque membre, part des mois payés depuis le premier
+// mois enregistré jusqu'au mois en cours (le mois en cours ne compte que s'il est déjà payé).
+// Le suivi compte à partir du 1er juillet 2026 (début de la comptabilité Anjarako)
+const DEBUT_SUIVI_ASSIDUITE='2026-07';
+function contexteAssiduite(){
+  const parMois={};
+  load(SK_ANJ_H).forEach(function(h){
+    (h.enveloppes||[]).forEach(function(e){
+      if(!e||!e.mois) return;
+      (parMois[e.mois]=parMois[e.mois]||new Set()).add(Number(e.carte));
+    });
+  });
+  const debut=DEBUT_SUIVI_ASSIDUITE;
+  const courant=moisActuel();
+  const mois=[];
+  if(debut){
+    let a=parseInt(debut.slice(0,4),10), m=parseInt(debut.slice(5,7),10), ym=debut;
+    while(ym<=courant){
+      mois.push(ym);
+      m++; if(m>12){m=1;a++;}
+      ym=a+'-'+String(m).padStart(2,'0');
+    }
+  }
+  return {mois:mois,parMois:parMois,courant:courant};
+}
+// Couleur de 0 (jamais payé, rouge) à 1 (toujours payé, vert) en passant par l'orange
+function assiduiteCouleur(r){ return 'hsl('+Math.round(120*r)+',70%,40%)'; }
+function indicateurAssiduite(num,ctx){
+  let paye=0, total=0;
+  ctx.mois.forEach(function(ym){
+    const estPaye=(ctx.parMois[ym]||new Set()).has(Number(num));
+    if(ym===ctx.courant&&!estPaye) return; // mois en cours pas encore en retard
+    total++; if(estPaye) paye++;
+  });
+  if(!total) return '<span title="Pas encore assez d\'historique" style="color:#9e9e9e;font-size:15px;line-height:1">★</span>';
+  const r=paye/total;
+  return '<span title="'+paye+' mois payé(s) sur '+total+'" style="color:'+assiduiteCouleur(r)+';font-size:15px;line-height:1">★</span>';
+}
+
 function renderListeMembres(){
   const el=document.getElementById('suivi-items-membres');
   if(!el) return;
@@ -5612,10 +5651,13 @@ function renderListeMembres(){
   });
   const aff=suiviFiltrerTrier(liste,'membres');
   suiviResume('membres',aff.length,liste.length);
-  el.innerHTML=aff.length?aff.map(function(m){
+  const ctx=contexteAssiduite();
+  const legende='<div class="note" style="margin:0 0 8px">★ Assiduité au paiement : <span style="color:'+assiduiteCouleur(1)+';font-weight:700">vert</span> = paie tout le temps, <span style="color:'+assiduiteCouleur(0)+';font-weight:700">rouge</span> = ne paie jamais (depuis juillet 2026)</div>';
+  el.innerHTML=aff.length?legende+aff.map(function(m){
     return '<div class="env-item"><div class="env-badge">'+esc(m.num)+'</div>'
       +'<div style="flex:1;font-size:13px">'+esc(m.nom||'—')
-      +(m.cat==='actif'?' <span style="font-size:10px;font-weight:700;color:var(--or)">⭐ actif</span>':'')+'</div>'
+      +(m.cat==='actif'?' <span style="font-size:10px;font-weight:700;color:var(--or)">⭐ actif</span>':'')
+      +' '+indicateurAssiduite(m.num,ctx)+'</div>'
       +'<button class="env-del" onclick="supprimerMembreAnj('+jsVal(m.num)+')">✕</button></div>';
   }).join(''):'<div class="vide">Aucun résultat pour cette recherche.</div>';
 }
