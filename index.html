@@ -2048,7 +2048,7 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
  </div>
  <div class="card">
  <div class="card-titre" style="color:var(--rouge)">📋 Historique — Fiangonana</div>
- <div class="filtre-barre" id="filtre-vf"><input type="search" class="f-txt" placeholder="🔎 Chercher : libellé, montant, n° pièce, n° OP…" oninput="filtreChange('vf')" autocomplete="off"><div class="f-ligne"><select class="f-rub" onchange="filtreChange('vf')"><option value="">Toutes les rubriques</option></select><label>Du <input type="date" class="f-du" onchange="filtreChange('vf')"></label><label>au <input type="date" class="f-au" onchange="filtreChange('vf')"></label><button type="button" class="f-eff" onclick="filtreEffacer('vf')" title="Effacer le filtre">✕</button></div><div class="f-resume"></div></div>
+ <div class="filtre-barre" id="filtre-vf"><input type="search" class="f-txt" placeholder="🔎 Chercher : libellé, montant, n° pièce, n° OP…" oninput="filtreChange('vf')" autocomplete="off"><div class="f-ligne"><select class="f-rub" onchange="filtreChange('vf')"><option value="">Toutes les rubriques</option></select><select class="f-pj" onchange="filtreChange('vf')" title="Pièces jointes"><option value="">Toutes les pièces</option><option value="avec">Avec pièce jointe</option><option value="sans">Sans pièce jointe (hors frais bancaires)</option></select><label>Du <input type="date" class="f-du" onchange="filtreChange('vf')"></label><label>au <input type="date" class="f-au" onchange="filtreChange('vf')"></label><button type="button" class="f-eff" onclick="filtreEffacer('vf')" title="Effacer le filtre">✕</button></div><div class="f-resume"></div></div>
  <div id="vf-liste"><div style="text-align:center;color:var(--texte2);padding:14px;font-size:13px">Aucune dépense</div></div>
  </div>
  <div class="btns">
@@ -2106,7 +2106,7 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
  </div>
  <div class="card">
  <div class="card-titre" style="color:var(--orange)">📋 Historique — Anjarako</div>
- <div class="filtre-barre" id="filtre-va"><input type="search" class="f-txt" placeholder="🔎 Chercher : libellé, montant, n° pièce, n° OP…" oninput="filtreChange('va')" autocomplete="off"><div class="f-ligne"><select class="f-rub" onchange="filtreChange('va')"><option value="">Toutes les rubriques</option></select><label>Du <input type="date" class="f-du" onchange="filtreChange('va')"></label><label>au <input type="date" class="f-au" onchange="filtreChange('va')"></label><button type="button" class="f-eff" onclick="filtreEffacer('va')" title="Effacer le filtre">✕</button></div><div class="f-resume"></div></div>
+ <div class="filtre-barre" id="filtre-va"><input type="search" class="f-txt" placeholder="🔎 Chercher : libellé, montant, n° pièce, n° OP…" oninput="filtreChange('va')" autocomplete="off"><div class="f-ligne"><select class="f-rub" onchange="filtreChange('va')"><option value="">Toutes les rubriques</option></select><select class="f-pj" onchange="filtreChange('va')" title="Pièces jointes"><option value="">Toutes les pièces</option><option value="avec">Avec pièce jointe</option><option value="sans">Sans pièce jointe (hors frais bancaires)</option></select><label>Du <input type="date" class="f-du" onchange="filtreChange('va')"></label><label>au <input type="date" class="f-au" onchange="filtreChange('va')"></label><button type="button" class="f-eff" onclick="filtreEffacer('va')" title="Effacer le filtre">✕</button></div><div class="f-resume"></div></div>
  <div id="va-liste"><div style="text-align:center;color:var(--texte2);padding:14px;font-size:13px">Aucune sortie</div></div>
  </div>
  <div class="btns">
@@ -6356,7 +6356,16 @@ function afficherDepenses(livre){
   if(!all.length){lEl.innerHTML='<div style="text-align:center;color:var(--texte2);padding:14px;font-size:13px">Aucune dépense</div>';return;}
   const filtre=lireFiltre(p);
   remplirRubriquesFiltre(p,all.map(d=>d.cat));
-  const aff=all.filter(d=>passeFiltre(filtre,[d.date,fmtDateFr(d.date),d.cat,libelleRubrique(d.cat),d.desc,d.piece,d.page,d.auteur,fmt(d.montant)],d.montant,d.cat,d.date));
+  // Pièces jointes : « sans » = dépenses sans photo, en excluant les frais bancaires (timbre, agios, frais),
+  // qui n'ont pas de justificatif à joindre
+  const RUB_BANQUE=['TIM','AGI','FRB'];
+  const passePj=function(d){
+    if(!filtre.pj) return true;
+    const avec=(d.nbPieces||0)>0;
+    if(filtre.pj==='avec') return avec;
+    return !avec && RUB_BANQUE.indexOf(d.cat)<0;
+  };
+  const aff=all.filter(d=>passeFiltre(filtre,[d.date,fmtDateFr(d.date),d.cat,libelleRubrique(d.cat),d.desc,d.piece,d.page,d.auteur,fmt(d.montant)],d.montant,d.cat,d.date) && passePj(d));
   afficherResumeFiltre(p,filtre.actif?('<b>'+aff.length+'</b> dépense(s) sur '+all.length+' · total <b>'+fmt(aff.reduce((a,d)=>a+(d.montant||0),0))+' F</b>'):'');
   if(!aff.length){lEl.innerHTML='<div class="vide">Aucune dépense ne correspond à la recherche.</div>';return;}
   lEl.innerHTML=aff.map(d=>`<div class="depense-item${correctionDep&&correctionDep.id===d.id?' en-cours':''}">
@@ -7649,8 +7658,9 @@ function lireFiltre(cle){
   const f={txt:txt, chiffres:txt.replace(/[\s  .]/g,''), rub:b.querySelector('.f-rub').value,
            du:b.querySelector('.f-du').value, au:b.querySelector('.f-au').value};
   const sc=b.querySelector('.f-ctl'); f.ctl=sc?sc.value:'';
+  const spj=b.querySelector('.f-pj'); f.pj=spj?spj.value:'';
   f.numerique=/^\d+$/.test(f.chiffres);
-  f.actif=!!(f.txt||f.rub||f.du||f.au||f.ctl);
+  f.actif=!!(f.txt||f.rub||f.du||f.au||f.ctl||f.pj);
   return f;
 }
 // champs : textes où chercher ; montant : nombre ; rubrique : code ; date : AAAA-MM-JJ
