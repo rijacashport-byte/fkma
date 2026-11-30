@@ -4614,13 +4614,23 @@ function moisDejaPayesCarte(num){
   });
   return set;
 }
+// 12 mois affichés au scan et à la saisie par nom : ils ne remontent jamais avant juillet 2026
+// (début du suivi) et avancent avec le mois en cours. Le mois en cours est toujours dans la fenêtre.
+const DEBUT_FENETRE_MOIS='2026-07';
+function fenetreMoisScan(){
+  const idx=function(ym){const p=ym.split('-');return parseInt(p[0],10)*12+parseInt(p[1],10)-1;};
+  const cur=idx(moisActuel());
+  const debut=Math.max(idx(DEBUT_FENETRE_MOIS),cur-11);
+  const mois=[];
+  for(let i=0;i<12;i++){ const k=debut+i; mois.push(Math.floor(k/12)+'-'+String(k%12+1).padStart(2,'0')); }
+  return mois;
+}
 function afficherPanneauScan(num){
   const m=load(SK_ANJ_M).find(function(x){return x.num===num;});
   const base=(document.getElementById('env-mois')||{}).value||moisActuel();
   const annee=base.slice(0,4);
-  // 6 mois avant, le mois choisi, et 6 mois après (13 cases) ; « Autre mois » pour le reste
-  const mois=[], [by,bm]=base.split('-').map(Number);
-  for(let k=-6;k<=6;k++){ const d=new Date(by,bm-1+k,1); mois.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')); }
+  // 12 cases : fenêtre glissante (voir fenetreMoisScan) ; « Autre mois » pour le reste
+  const mois=fenetreMoisScan();
   const deja=function(ym){return enveloppesJour.some(function(e){return e.carte===num&&e.mois===ym;});};
   // Mois déjà payés à un culte précédent : grisés, mais toujours cochables (erreur passée ou second paiement)
   const payeAvant=moisDejaPayesCarte(num);
