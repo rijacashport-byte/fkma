@@ -2335,7 +2335,7 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
  </div>
  <div class="ch"><label>Décisions principales</label><textarea id="pv-decisions" rows="4" placeholder="Résumé des décisions prises"></textarea></div>
  <div class="ch"><label>Pages du PV (photos ou scans)</label>
- <input type="file" id="pv-pages-input" accept="image/*" multiple onchange="pvAjouterPages(this)">
+ <input type="file" id="pv-pages-input" accept="image/*,application/pdf,.pdf" multiple onchange="pvAjouterPages(this)">
  <div id="pv-pages-apercu" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div>
  </div>
  <button class="btn btn-vert btn-full" onclick="pvEnregistrer(false)">💾 Enregistrer en brouillon</button>
@@ -3318,11 +3318,70 @@ async function pvAjouterPages(input){
   if(!input.files||!input.files.length) return;
   for(const fichier of Array.from(input.files)){
     try{
-      pvPagesEnAttente.push(await compresserImage(fichier));
-    }catch(e){ alert('Erreur sur une page : '+e.message); }
+      if(pvEstPdf(fichier)){
+        const pages=await pvPdfVersPages(fichier);
+        for(const p of pages) pvPagesEnAttente.push(p);
+      }else{
+        pvPagesEnAttente.push(await compresserImage(fichier));
+      }
+    }catch(e){ alert('Erreur sur « '+fichier.name+' » : '+e.message); }
   }
   input.value='';
   pvRendreApercu();
+}
+
+// ── PDF des PV : chaque page est transformée en image JPEG (comme une photo), puis stockée dans Firestore ──
+// La bibliothèque pdf.js n'est chargée qu'au premier PDF importé (CDN cdnjs, comme Cropper.js).
+const PV_PDFJS_URL='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+const PV_PDFJS_WORKER='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+let pvPdfjsPret=null;
+
+function pvEstPdf(fichier){
+  return fichier.type==='application/pdf' || /\.pdf$/i.test(fichier.name||'');
+}
+function pvChargerPdfjs(){
+  if(window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if(pvPdfjsPret) return pvPdfjsPret;
+  pvPdfjsPret=new Promise(function(resolve,reject){
+    const s=document.createElement('script');
+    s.src=PV_PDFJS_URL;
+    s.onload=function(){
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc=PV_PDFJS_WORKER;
+      resolve(window.pdfjsLib);
+    };
+    s.onerror=function(){ pvPdfjsPret=null; reject(new Error('bibliothèque PDF non chargée (connexion ?)')); };
+    document.head.appendChild(s);
+  });
+  return pvPdfjsPret;
+}
+function pvImageDepuisCanvas(canvas){
+  return new Promise(function(resolve,reject){
+    const img=new Image();
+    img.onload=function(){ resolve(img); };
+    img.onerror=function(){ reject(new Error('page non lisible')); };
+    img.src=canvas.toDataURL('image/png');
+  });
+}
+// Renvoie un tableau de dataURL JPEG compressées, une par page du PDF
+async function pvPdfVersPages(fichier){
+  const lib=await pvChargerPdfjs();
+  const donnees=await fichier.arrayBuffer();
+  const pdf=await lib.getDocument({data:donnees}).promise;
+  const sorties=[];
+  for(let n=1;n<=pdf.numPages;n++){
+    const page=await pdf.getPage(n);
+    const largeurBase=page.getViewport({scale:1}).width;
+    // ~1600 px de large : assez net pour lire un PV, compressé ensuite par l'appli
+    const echelle=1600/largeurBase;
+    const vue=page.getViewport({scale:echelle});
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.round(vue.width); canvas.height=Math.round(vue.height);
+    await page.render({canvasContext:canvas.getContext('2d'),viewport:vue}).promise;
+    const img=await pvImageDepuisCanvas(canvas);
+    sorties.push(await compresserDepuisImage(img));
+    canvas.width=0; canvas.height=0; // libère la mémoire
+  }
+  return sorties;
 }
 function pvRendreApercu(){
   const zone=document.getElementById('pv-pages-apercu'); if(!zone) return;
