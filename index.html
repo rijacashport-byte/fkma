@@ -2313,6 +2313,37 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
  <button class="tab-btn actif" id="k45-btn-saisie" onclick="showK45Tab('saisie',this)">✏️<br>Saisie</button>
  <button class="tab-btn" id="k45-btn-historique" onclick="showK45Tab('historique',this)">📖<br>Historique</button>
  <button class="tab-btn" id="k45-btn-diary" onclick="showK45Tab('diary',this)">📅<br>Calendrier 2027</button>
+ <button class="tab-btn" id="k45-btn-pv" onclick="showK45Tab('pv',this)">📜<br>PV d'AG</button>
+</div>
+
+<!-- ══ PV D'AG : registre des procès-verbaux d'assemblée générale (lecture pour tous, CAC en lecture seule) ══ -->
+<div id="k45-tab-pv" style="display:none">
+ <div class="card" style="border-left:4px solid var(--or)">
+ <div class="ctit">📜 PV des assemblées générales</div>
+ <p style="font-size:12px;color:var(--gris);margin:0 0 10px">Consultables par tous les membres. Un PV est d'abord en brouillon ; une fois signé par le secrétaire ou le président des diacres, il est verrouillé.</p>
+ <button class="btn btn-vert" id="pv-btn-nouveau" style="display:none" onclick="pvOuvrirFormulaire()">＋ Ajouter un PV d'AG</button>
+ </div>
+ <div class="card" id="pv-formulaire" style="display:none">
+ <div class="ctit">Nouveau PV d'AG</div>
+ <div class="g2">
+ <div class="ch"><label>Date de l'AG</label><input type="date" id="pv-date"></div>
+ <div class="ch"><label>N° du PV</label><input type="text" id="pv-numero" placeholder="ex : 01/2026"></div>
+ </div>
+ <div class="g2">
+ <div class="ch"><label>Type</label><select id="pv-type"><option value="ordinaire">Ordinaire</option><option value="extraordinaire">Extraordinaire</option></select></div>
+ <div class="ch"><label>Titre</label><input type="text" id="pv-titre" placeholder="ex : AG ordinaire 2026"></div>
+ </div>
+ <div class="ch"><label>Décisions principales</label><textarea id="pv-decisions" rows="4" placeholder="Résumé des décisions prises"></textarea></div>
+ <div class="ch"><label>Pages du PV (photos ou scans)</label>
+ <input type="file" id="pv-pages-input" accept="image/*" multiple onchange="pvAjouterPages(this)">
+ <div id="pv-pages-apercu" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div>
+ </div>
+ <button class="btn btn-vert btn-full" onclick="pvEnregistrer(false)">💾 Enregistrer en brouillon</button>
+ <button class="btn btn-or btn-full" id="pv-btn-enregistrer-signer" style="display:none" onclick="pvEnregistrer(true)">🔒 Enregistrer et signer</button>
+ <button class="btn btn-gris btn-full" onclick="pvFermerFormulaire()">Annuler</button>
+ </div>
+ <div id="pv-liste"></div>
+ <div class="card" id="pv-detail" style="display:none"></div>
 </div>
 
 <!-- ══ CALENDRIER (DIARY 2027) : consultation seule, visible par tous les comptes ══ -->
@@ -3181,12 +3212,195 @@ function showGestTab(tab, btn){
 function showK45Tab(tab, btn){
   document.querySelectorAll('#section-k45 .tab-btn').forEach(function(b){b.classList.remove('actif');});
   if(btn) btn.classList.add('actif');
-  ['saisie','historique','diary'].forEach(function(t){
+  ['saisie','historique','diary','pv'].forEach(function(t){
     const el=document.getElementById('k45-tab-'+t);
     if(el) el.style.display=t===tab?'':'none';
   });
   if(tab==='historique') chargerHistorique();
   if(tab==='diary') dyOuvrir();
+  if(tab==='pv') pvCharger();
+}
+
+// ── PV DES ASSEMBLÉES GÉNÉRALES (registre) ───────────────────
+// Collection « pv_ag » : un document par PV (date, numéro, type, titre, décisions, statut « brouillon » ou « signe »).
+// Les pages (photos ou scans) sont dans la sous-collection pv_ag/{id}/pages, une image JPEG par document.
+// Tous les membres lisent. Le contrôleur (CAC) lit seulement. Un PV signé est verrouillé (règles Firestore).
+const PV_ROLES_IMPORT=['secretaire','tresoriere','diacre','diacre_journal','vomieran'];
+const PV_ROLES_SIGNATURE=['secretaire','diacre'];
+let pvListe=[];
+let pvPagesEnAttente=[];
+
+function pvPeutImporter(){ return PV_ROLES_IMPORT.indexOf(roleConnecte())>=0; }
+function pvPeutSigner(){ return PV_ROLES_SIGNATURE.indexOf(roleConnecte())>=0; }
+function pvEmail(){ return window._auth&&window._auth.currentUser?window._auth.currentUser.email:''; }
+function pvLibelleType(pv){ return pv.type==='extraordinaire'?'Extraordinaire':'Ordinaire'; }
+function pvLibelleStatut(pv){ return pv.statut==='signe'?'🔒 Signé':'✏️ Brouillon'; }
+
+async function pvCharger(){
+  const bouton=document.getElementById('pv-btn-nouveau');
+  if(bouton) bouton.style.display=pvPeutImporter()?'':'none';
+  const liste=document.getElementById('pv-liste');
+  if(!window._db||!window._fs){ if(liste) liste.innerHTML='<p style="font-size:13px">Connexion en cours…</p>'; return; }
+  try{
+    const f=window._fs;
+    const snap=await f.getDocs(f.query(f.collection(window._db,'pv_ag'),f.orderBy('date','desc')));
+    pvListe=snap.docs.map(function(d){ return Object.assign({id:d.id},d.data()); });
+  }catch(e){
+    if(liste) liste.innerHTML='<p style="color:var(--rouge);font-size:13px">Erreur de chargement : '+esc(e.message)+'</p>';
+    return;
+  }
+  pvRendreListe();
+}
+
+function pvRendreListe(){
+  const liste=document.getElementById('pv-liste'); if(!liste) return;
+  if(!pvListe.length){ liste.innerHTML='<p style="font-size:13px;color:var(--gris)">Aucun PV d\'AG enregistré pour le moment.</p>'; return; }
+  liste.innerHTML=pvListe.map(function(pv){
+    const signe=pv.statut==='signe';
+    return '<div class="card" style="cursor:pointer;margin-bottom:8px" onclick="pvOuvrir(\''+esc(pv.id)+'\')">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center">'
+      +'<b>'+esc(pv.titre||"PV d'AG")+'</b>'
+      +'<span style="font-size:11px;font-weight:700;color:'+(signe?'#1e7d3a':'#b7791f')+'">'+pvLibelleStatut(pv)+'</span></div>'
+      +'<div style="font-size:12px;color:var(--gris)">'+esc(fmtDateFr(pv.date))+' · '+esc(pvLibelleType(pv))+(pv.numero?' · n° '+esc(pv.numero):'')+'</div>'
+      +'</div>';
+  }).join('');
+}
+
+async function pvOuvrir(id){
+  const pv=pvListe.find(function(p){ return p.id===id; });
+  if(!pv) return;
+  const zone=document.getElementById('pv-detail');
+  zone.style.display='';
+  zone.innerHTML='<p style="font-size:13px">Chargement des pages…</p>';
+  let pages=[];
+  try{
+    const f=window._fs;
+    const snap=await f.getDocs(f.query(f.collection(window._db,'pv_ag',id,'pages'),f.orderBy('ordre')));
+    pages=snap.docs.map(function(d){ return d.data(); });
+  }catch(e){
+    zone.innerHTML='<p style="color:var(--rouge);font-size:13px">Erreur : '+esc(e.message)+'</p>';
+    return;
+  }
+  const signe=pv.statut==='signe';
+  let h='<div class="ctit">'+esc(pv.titre||"PV d'AG")+'</div>'
+    +'<div style="font-size:13px;margin-bottom:8px">'+esc(fmtDateFr(pv.date))+' · '+esc(pvLibelleType(pv))+(pv.numero?' · n° '+esc(pv.numero):'')+' · '+pvLibelleStatut(pv)+'</div>';
+  if(pv.decisions) h+='<div style="white-space:pre-wrap;font-size:13px;margin-bottom:10px">'+esc(pv.decisions)+'</div>';
+  h+=pages.map(function(p){
+    return '<img src="'+urlSure(p.img)+'" style="width:100%;border:1px solid var(--gris2);border-radius:6px;margin-bottom:8px">';
+  }).join('');
+  if(!pages.length) h+='<p style="font-size:13px;color:var(--rouge)">Aucune page enregistrée.</p>';
+  if(!signe && pvPeutSigner()) h+='<button class="btn btn-or btn-full" onclick="pvSigner(\''+esc(id)+'\')">🔒 Signer et verrouiller</button>';
+  if(!signe && roleConnecte()==='secretaire') h+='<button class="btn btn-gris btn-full" onclick="pvSupprimer(\''+esc(id)+'\')">🗑️ Supprimer ce brouillon</button>';
+  h+='<button class="btn btn-gris btn-full" onclick="document.getElementById(\'pv-detail\').style.display=\'none\'">Fermer</button>';
+  zone.innerHTML=h;
+  zone.scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+function pvOuvrirFormulaire(){
+  pvPagesEnAttente=[];
+  document.getElementById('pv-date').value=new Date().toISOString().slice(0,10);
+  document.getElementById('pv-numero').value='';
+  document.getElementById('pv-type').value='ordinaire';
+  document.getElementById('pv-titre').value='';
+  document.getElementById('pv-decisions').value='';
+  document.getElementById('pv-pages-input').value='';
+  document.getElementById('pv-btn-enregistrer-signer').style.display=pvPeutSigner()?'':'none';
+  pvRendreApercu();
+  document.getElementById('pv-formulaire').style.display='';
+  document.getElementById('pv-formulaire').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function pvFermerFormulaire(){
+  pvPagesEnAttente=[];
+  document.getElementById('pv-formulaire').style.display='none';
+}
+
+async function pvAjouterPages(input){
+  if(!input.files||!input.files.length) return;
+  for(const fichier of Array.from(input.files)){
+    try{
+      pvPagesEnAttente.push(await compresserImage(fichier));
+    }catch(e){ alert('Erreur sur une page : '+e.message); }
+  }
+  input.value='';
+  pvRendreApercu();
+}
+function pvRendreApercu(){
+  const zone=document.getElementById('pv-pages-apercu'); if(!zone) return;
+  zone.innerHTML=pvPagesEnAttente.map(function(src,i){
+    return '<div style="position:relative;display:inline-block">'
+      +'<img src="'+urlSure(src)+'" style="width:64px;height:64px;object-fit:cover;border-radius:6px;border:1px solid var(--gris2)">'
+      +'<button type="button" onclick="pvRetirerPage('+i+')" style="position:absolute;top:-6px;right:-6px;background:var(--rouge);color:#fff;border:none;border-radius:50%;width:18px;height:18px;font-size:11px;cursor:pointer">×</button>'
+      +'</div>';
+  }).join('')+(pvPagesEnAttente.length?'<div style="font-size:12px;color:var(--gris);align-self:center">'+pvPagesEnAttente.length+' page(s)</div>':'');
+}
+function pvRetirerPage(i){ pvPagesEnAttente.splice(i,1); pvRendreApercu(); }
+
+// Enregistre le PV en brouillon (avec ses pages) ; si « signer » est demandé et que la personne peut signer, le verrouille.
+async function pvEnregistrer(signer){
+  const date=document.getElementById('pv-date').value;
+  if(!date){ alert('Indiquez la date de l\'AG.'); return; }
+  if(!pvPagesEnAttente.length){ alert('Ajoutez au moins une page du PV.'); return; }
+  const titre=document.getElementById('pv-titre').value.trim()||('AG du '+fmtDateFr(date));
+  const f=window._fs, email=pvEmail();
+  const boutons=document.querySelectorAll('#pv-formulaire button');
+  boutons.forEach(function(b){ b.disabled=true; });
+  try{
+    const ref=await f.addDoc(f.collection(window._db,'pv_ag'),{
+      date:date,
+      numero:document.getElementById('pv-numero').value.trim(),
+      type:document.getElementById('pv-type').value,
+      titre:titre,
+      decisions:document.getElementById('pv-decisions').value.trim(),
+      statut:'brouillon',
+      nbPages:pvPagesEnAttente.length,
+      createdBy:email,
+      createdAt:new Date().toISOString()
+    });
+    for(let i=0;i<pvPagesEnAttente.length;i++){
+      await f.addDoc(f.collection(window._db,'pv_ag',ref.id,'pages'),{
+        ordre:i+1, img:pvPagesEnAttente[i], createdBy:email
+      });
+    }
+    if(signer && pvPeutSigner()){
+      await f.updateDoc(f.doc(window._db,'pv_ag',ref.id),{
+        statut:'signe', signeLe:new Date().toISOString(), signePar:email
+      });
+    }
+    pvPagesEnAttente=[];
+    pvFermerFormulaire();
+    await pvCharger();
+    pvOuvrir(ref.id);
+  }catch(e){
+    alert('Erreur d\'enregistrement du PV : '+e.message+'\n\nVérifiez la connexion et que les règles Firestore sont à jour.');
+  }finally{
+    boutons.forEach(function(b){ b.disabled=false; });
+  }
+}
+
+async function pvSigner(id){
+  if(!pvPeutSigner()) return;
+  if(!confirm('Signer ce PV ? Il sera verrouillé : plus aucune modification ni ajout de pages.')) return;
+  try{
+    const f=window._fs;
+    await f.updateDoc(f.doc(window._db,'pv_ag',id),{
+      statut:'signe', signeLe:new Date().toISOString(), signePar:pvEmail()
+    });
+    await pvCharger();
+    pvOuvrir(id);
+  }catch(e){ alert('Erreur : '+e.message); }
+}
+
+async function pvSupprimer(id){
+  if(roleConnecte()!=='secretaire') return;
+  if(!confirm('Supprimer définitivement ce brouillon de PV et ses pages ?')) return;
+  try{
+    const f=window._fs;
+    const pages=await f.getDocs(f.collection(window._db,'pv_ag',id,'pages'));
+    for(const p of pages.docs){ await f.deleteDoc(p.ref); }
+    await f.deleteDoc(f.doc(window._db,'pv_ag',id));
+    document.getElementById('pv-detail').style.display='none';
+    await pvCharger();
+  }catch(e){ alert('Erreur : '+e.message); }
 }
 
 // ── CALENDRIER DE L'ÉGLISE (DIARY 2027) ──────────────────────
