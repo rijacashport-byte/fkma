@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="FKMA">
@@ -2358,6 +2358,27 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
  <div class="card" id="pv-detail" style="display:none"></div>
 </div>
 
+<!-- ══ APERÇU DES PV : fenêtre plein écran, pages une par une, zoom ══ -->
+<div id="pv-viewer" style="display:none;position:fixed;inset:0;z-index:9999;background:#2b2b2b;flex-direction:column">
+ <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;background:#161616;color:#fff">
+ <span id="pv-viewer-titre" style="font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+ <button onclick="pvFermerApercu()" style="background:none;border:none;color:#fff;font-size:24px;cursor:pointer;line-height:1">✕</button>
+ </div>
+ <div id="pv-viewer-corps" style="flex:1;overflow:auto;padding:8px;-webkit-overflow-scrolling:touch">
+ <img id="pv-viewer-img" alt="Page du PV" style="display:block;margin:0 auto;width:100%;height:auto;background:#fff">
+ </div>
+ <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;background:#161616;color:#fff;font-size:13px">
+ <button onclick="pvPagePrec()" style="background:#444;color:#fff;border:none;border-radius:6px;padding:8px 12px;cursor:pointer">‹ Précédente</button>
+ <span id="pv-viewer-compteur"></span>
+ <button onclick="pvPageSuiv()" style="background:#444;color:#fff;border:none;border-radius:6px;padding:8px 12px;cursor:pointer">Suivante ›</button>
+ </div>
+ <div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:6px 10px 10px;background:#161616;color:#fff;font-size:13px">
+ <button onclick="pvZoom(-0.25)" style="background:#444;color:#fff;border:none;border-radius:6px;padding:6px 14px;cursor:pointer;font-size:16px">−</button>
+ <button onclick="pvZoom(0)" style="background:#444;color:#fff;border:none;border-radius:6px;padding:6px 10px;cursor:pointer">Ajuster</button>
+ <button onclick="pvZoom(0.25)" style="background:#444;color:#fff;border:none;border-radius:6px;padding:6px 14px;cursor:pointer;font-size:16px">+</button>
+ </div>
+</div>
+
 <!-- ══ CALENDRIER (DIARY 2027) : consultation seule, visible par tous les comptes ══ -->
 <div id="k45-tab-diary" style="display:none">
  <div class="card" style="border-left:4px solid var(--or)">
@@ -3282,10 +3303,7 @@ const PV_RUB_ENTREES=[
 const PV_RUB_ANJARAKO=[
  ['ANJ-E1','Anjarako voaray'],
  ['ANJ-S1','Karama Pasteur'],
- ['ANJ-S2','Frais bancaires (timbre, agios, extrait de compte)'],
- ['ANJ-S3','Aide à un membre'],
- ['ANJ-S4','Projet communautaire'],
- ['ANJ-S5','Frais administratifs']
+ ['ANJ-S2','Frais bancaires (timbre, agios, extrait de compte)']
 ];
 function pvLibelleRubrique(code){
   const e=PV_RUB_ENTREES.concat(PV_RUB_ANJARAKO).find(function(x){ return x[0]===code; });
@@ -3383,6 +3401,11 @@ async function pvOuvrir(id){
     return '<img src="'+urlSure(p.img)+'" style="width:100%;border:1px solid var(--gris2);border-radius:6px;margin-bottom:8px">';
   }).join('');
   if(!pages.length) h+='<p style="font-size:13px;color:var(--rouge)">Aucune page enregistrée.</p>';
+  else {
+    pvViewerPages=pages.map(function(p){ return p.img; });
+    pvViewerTitre=pv.titre||"PV d'AG";
+    h+='<button class="btn btn-vert btn-full" onclick="pvOuvrirApercu()">📄 Ouvrir l\'aperçu ('+pages.length+' page'+(pages.length>1?'s':'')+')</button>';
+  }
   if(!signe && pvPeutSigner()) h+='<button class="btn btn-or btn-full" onclick="pvSigner(\''+esc(id)+'\')">🔒 Signer et verrouiller</button>';
   if(!signe && roleConnecte()==='secretaire') h+='<button class="btn btn-gris btn-full" onclick="pvSupprimer(\''+esc(id)+'\')">🗑️ Supprimer ce brouillon</button>';
   h+='<button class="btn btn-gris btn-full" onclick="document.getElementById(\'pv-detail\').style.display=\'none\'">Fermer</button>';
@@ -3558,6 +3581,36 @@ async function pvSupprimer(id){
     document.getElementById('pv-detail').style.display='none';
     await pvCharger();
   }catch(e){ alert('Erreur : '+e.message); }
+}
+
+// ── APERÇU DES PV (visionneuse : pages une par une, zoom) ──
+let pvViewerPages=[], pvViewerIdx=0, pvViewerZoom=1, pvViewerTitre='';
+function pvOuvrirApercu(){
+  if(!pvViewerPages.length) return;
+  pvViewerIdx=0; pvViewerZoom=1;
+  document.getElementById('pv-viewer-titre').textContent=pvViewerTitre;
+  document.getElementById('pv-viewer').style.display='flex';
+  pvViewerAffiche();
+}
+function pvViewerAffiche(){
+  const img=document.getElementById('pv-viewer-img');
+  img.src=pvViewerPages[pvViewerIdx];
+  img.style.width=(pvViewerZoom*100)+'%';
+  document.getElementById('pv-viewer-compteur').textContent='Page '+(pvViewerIdx+1)+' / '+pvViewerPages.length;
+  document.getElementById('pv-viewer-corps').scrollTop=0;
+  document.getElementById('pv-viewer-corps').scrollLeft=0;
+}
+function pvPagePrec(){ if(pvViewerIdx>0){ pvViewerIdx--; pvViewerAffiche(); } }
+function pvPageSuiv(){ if(pvViewerIdx<pvViewerPages.length-1){ pvViewerIdx++; pvViewerAffiche(); } }
+// delta 0 = ajuster à la largeur de l'écran ; sinon zoom de ±25 %, entre 50 % et 300 %
+function pvZoom(delta){
+  pvViewerZoom=delta===0?1:Math.min(3,Math.max(0.5,Math.round((pvViewerZoom+delta)*100)/100));
+  const img=document.getElementById('pv-viewer-img');
+  img.style.width=(pvViewerZoom*100)+'%';
+}
+function pvFermerApercu(){
+  document.getElementById('pv-viewer').style.display='none';
+  document.getElementById('pv-viewer-img').src='';
 }
 
 // ── CALENDRIER DE L'ÉGLISE (DIARY 2027) ──────────────────────
