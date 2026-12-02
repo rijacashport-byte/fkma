@@ -2335,7 +2335,16 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
  </div>
  <div class="ch"><label>Décisions principales</label><textarea id="pv-decisions" rows="4" placeholder="Résumé des décisions prises"></textarea></div>
  <div class="ch"><label>Rubriques budgétaires concernées</label>
- <div id="pv-rubriques-liste" style="max-height:220px;overflow:auto;border:1px solid var(--gris2);border-radius:8px;padding:8px 10px;font-size:13px"></div>
+ <div style="display:flex;gap:6px;margin-bottom:6px">
+ <input type="search" id="pv-rub-rech" placeholder="🔎 Chercher (ex : Rakitra, C4…)" oninput="pvFiltrerRubriques()" autocomplete="off" style="flex:1">
+ <select id="pv-rub-type" onchange="pvFiltrerRubriques()" style="width:auto">
+ <option value="tout">Tout</option>
+ <option value="entrees">Entrées (B)</option>
+ <option value="depenses">Dépenses (C)</option>
+ <option value="anj">Anjarako (ANJ)</option>
+ </select>
+ </div>
+ <div id="pv-rubriques-liste" style="max-height:260px;overflow:auto;border:1px solid var(--gris2);border-radius:8px;padding:8px 10px;font-size:13px"></div>
  </div>
  <div class="ch"><label>Pages du PV (photos ou scans)</label>
  <input type="file" id="pv-pages-input" accept="image/*,application/pdf,.pdf" multiple onchange="pvAjouterPages(this)">
@@ -3255,10 +3264,32 @@ async function pvCharger(){
   pvRendreListe();
 }
 
-// Rubriques budgétaires d'un PV : mêmes codes que le formulaire de dépenses Fiangonana (liste « vf-cat »)
-function pvRubriquesDisponibles(){
-  const sel=document.getElementById('vf-cat'); if(!sel) return [];
-  return Array.prototype.filter.call(sel.options,function(o){ return o.value; }).map(function(o){ return o.value; });
+// Rubriques budgétaires d'un PV : entrées (B, Miditra) et dépenses (C, Mivoaka), d'après le budget TETIBOLA.
+// Les dépenses viennent de la liste du formulaire « vf-cat » (groupes C1, C2…). Les entrées sont listées ici.
+const PV_RUB_ENTREES=[
+ ['B1.1','Rakitra alahady "tsotra"'],
+ ['B1.2','Rakitra alitara'],
+ ['B2','Raki-pisaorana & fanomezana ary fara-rakitra'],
+ ['B3','Rakitra samihafa'],
+ ['B4','Rakitra Herinandro Masina, Andro Fiakarana ary Krismasy'],
+ ['B5',"Hetsika farimbona (fandaisana anjara amin'ny C5.3.1)"],
+ ['B6','Rakitra 26 jona'],
+ ['B7','Fanampiana manokana rakitra'],
+ ['B8','Hetsika 6/30 · Centenaire EM-CI']
+];
+// Anjarako (livre des contributions personnelles) : codes ANJ-… choisis pour ces PV, d'après les natures
+// d'opération du livre Anjarako et les catégories d'aide (liste catAnj).
+const PV_RUB_ANJARAKO=[
+ ['ANJ-E1','Anjarako voaray'],
+ ['ANJ-S1','Karama Pasteur'],
+ ['ANJ-S2','Frais bancaires (timbre, agios, extrait de compte)'],
+ ['ANJ-S3','Aide à un membre'],
+ ['ANJ-S4','Projet communautaire'],
+ ['ANJ-S5','Frais administratifs']
+];
+function pvLibelleRubrique(code){
+  const e=PV_RUB_ENTREES.concat(PV_RUB_ANJARAKO).find(function(x){ return x[0]===code; });
+  return e?code+' — '+e[1]:libelleRubrique(code);
 }
 function pvRubriquesCochees(){
   return Array.prototype.map.call(document.querySelectorAll('#pv-rubriques-liste input[type=checkbox]:checked'),function(c){ return c.value; });
@@ -3266,8 +3297,51 @@ function pvRubriquesCochees(){
 function pvRubriquesHtml(pv){
   const liste=Array.isArray(pv.rubriques)?pv.rubriques:[];
   return liste.map(function(code){
-    return '<span style="display:inline-block;background:var(--gris2);border-radius:10px;padding:2px 8px;font-size:11px;margin:2px 4px 2px 0">'+esc(libelleRubrique(code))+'</span>';
+    return '<span style="display:inline-block;background:var(--gris2);border-radius:10px;padding:2px 8px;font-size:11px;margin:2px 4px 2px 0">'+esc(pvLibelleRubrique(code))+'</span>';
   }).join('');
+}
+// Construit la liste à cocher : groupe « Entrées » puis groupes « Dépenses » (un par optgroup de vf-cat)
+function pvConstruireRubriques(){
+  const boite=document.getElementById('pv-rubriques-liste'); if(!boite) return;
+  const ligne=function(code,libelle,type){
+    return '<label class="pv-rub-ligne" data-type="'+type+'" data-recherche="'+esc((code+' '+libelle).toLowerCase())+'" style="display:block;font-weight:400;margin:3px 0;cursor:pointer">'
+      +'<input type="checkbox" value="'+esc(code)+'" style="width:auto;margin-right:6px">'+esc(code)+' — '+esc(libelle)+'</label>';
+  };
+  const entrees='<div class="pv-rub-groupe" data-type="entrees"><div style="font-weight:700;color:var(--bleu);margin:6px 0 2px">Entrées — B (Miditra)</div>'
+    +PV_RUB_ENTREES.map(function(x){ return ligne(x[0],x[1],'entrees'); }).join('')+'</div>';
+  const anj='<div class="pv-rub-groupe" data-type="anj"><div style="font-weight:700;color:var(--bleu);margin:8px 0 2px">Anjarako — ANJ</div>'
+    +PV_RUB_ANJARAKO.map(function(x){ return ligne(x[0],x[1],'anj'); }).join('')+'</div>';
+  let depenses='';
+  const sel=document.getElementById('vf-cat');
+  if(sel){
+    Array.prototype.forEach.call(sel.children,function(grp){
+      if(grp.tagName!=='OPTGROUP') return;
+      const opts=Array.prototype.filter.call(grp.children,function(o){ return o.value; });
+      if(!opts.length) return;
+      depenses+='<div class="pv-rub-groupe" data-type="depenses"><div style="font-weight:700;color:var(--bleu);margin:8px 0 2px">'+esc(grp.label)+'</div>'
+        +opts.map(function(o){ return ligne(o.value,o.text.replace(/^[^—]*—\s*/,''),'depenses'); }).join('')+'</div>';
+    });
+  }
+  boite.innerHTML=entrees+anj+depenses;
+  pvFiltrerRubriques();
+}
+// Filtre la liste selon le texte cherché et le type (entrées, Anjarako, dépenses ou tout)
+function pvFiltrerRubriques(){
+  const rech=(document.getElementById('pv-rub-rech')||{}).value||'';
+  const type=(document.getElementById('pv-rub-type')||{}).value||'tout';
+  const mots=rech.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const visiblesParGroupe={};
+  document.querySelectorAll('#pv-rubriques-liste .pv-rub-ligne').forEach(function(l){
+    const texte=l.getAttribute('data-recherche')||'';
+    const okType=type==='tout'||l.dataset.type===type;
+    const okTexte=mots.every(function(m){ return texte.indexOf(m)>=0; });
+    const visible=okType&&okTexte;
+    l.style.display=visible?'':'none';
+    if(visible){ const g=l.parentElement.dataset.type; visiblesParGroupe[g]=true; }
+  });
+  document.querySelectorAll('#pv-rubriques-liste .pv-rub-groupe').forEach(function(g){
+    g.style.display=visiblesParGroupe[g.dataset.type]?'':'none';
+  });
 }
 
 function pvRendreListe(){
@@ -3323,9 +3397,9 @@ function pvOuvrirFormulaire(){
   document.getElementById('pv-type').value='ordinaire';
   document.getElementById('pv-titre').value='';
   document.getElementById('pv-decisions').value='';
-  document.getElementById('pv-rubriques-liste').innerHTML=pvRubriquesDisponibles().map(function(code){
-    return '<label style="display:block;font-weight:400;margin:3px 0;cursor:pointer"><input type="checkbox" value="'+esc(code)+'" style="width:auto;margin-right:6px">'+esc(libelleRubrique(code))+'</label>';
-  }).join('');
+  document.getElementById('pv-rub-rech').value='';
+  document.getElementById('pv-rub-type').value='tout';
+  pvConstruireRubriques();
   document.getElementById('pv-pages-input').value='';
   document.getElementById('pv-btn-enregistrer-signer').style.display=pvPeutSigner()?'':'none';
   pvRendreApercu();
