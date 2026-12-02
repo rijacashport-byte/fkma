@@ -2334,6 +2334,9 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
  <div class="ch"><label>Titre</label><input type="text" id="pv-titre" placeholder="ex : AG ordinaire 2026"></div>
  </div>
  <div class="ch"><label>Décisions principales</label><textarea id="pv-decisions" rows="4" placeholder="Résumé des décisions prises"></textarea></div>
+ <div class="ch"><label>Rubriques budgétaires concernées</label>
+ <div id="pv-rubriques-liste" style="max-height:220px;overflow:auto;border:1px solid var(--gris2);border-radius:8px;padding:8px 10px;font-size:13px"></div>
+ </div>
  <div class="ch"><label>Pages du PV (photos ou scans)</label>
  <input type="file" id="pv-pages-input" accept="image/*,application/pdf,.pdf" multiple onchange="pvAjouterPages(this)">
  <div id="pv-pages-apercu" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div>
@@ -3252,6 +3255,21 @@ async function pvCharger(){
   pvRendreListe();
 }
 
+// Rubriques budgétaires d'un PV : mêmes codes que le formulaire de dépenses Fiangonana (liste « vf-cat »)
+function pvRubriquesDisponibles(){
+  const sel=document.getElementById('vf-cat'); if(!sel) return [];
+  return Array.prototype.filter.call(sel.options,function(o){ return o.value; }).map(function(o){ return o.value; });
+}
+function pvRubriquesCochees(){
+  return Array.prototype.map.call(document.querySelectorAll('#pv-rubriques-liste input[type=checkbox]:checked'),function(c){ return c.value; });
+}
+function pvRubriquesHtml(pv){
+  const liste=Array.isArray(pv.rubriques)?pv.rubriques:[];
+  return liste.map(function(code){
+    return '<span style="display:inline-block;background:var(--gris2);border-radius:10px;padding:2px 8px;font-size:11px;margin:2px 4px 2px 0">'+esc(libelleRubrique(code))+'</span>';
+  }).join('');
+}
+
 function pvRendreListe(){
   const liste=document.getElementById('pv-liste'); if(!liste) return;
   if(!pvListe.length){ liste.innerHTML='<p style="font-size:13px;color:var(--gris)">Aucun PV d\'AG enregistré pour le moment.</p>'; return; }
@@ -3262,6 +3280,7 @@ function pvRendreListe(){
       +'<b>'+esc(pv.titre||"PV d'AG")+'</b>'
       +'<span style="font-size:11px;font-weight:700;color:'+(signe?'#1e7d3a':'#b7791f')+'">'+pvLibelleStatut(pv)+'</span></div>'
       +'<div style="font-size:12px;color:var(--gris)">'+esc(fmtDateFr(pv.date))+' · '+esc(pvLibelleType(pv))+(pv.numero?' · n° '+esc(pv.numero):'')+'</div>'
+      +(pvRubriquesHtml(pv)?'<div style="margin-top:4px">'+pvRubriquesHtml(pv)+'</div>':'')
       +'</div>';
   }).join('');
 }
@@ -3284,6 +3303,7 @@ async function pvOuvrir(id){
   const signe=pv.statut==='signe';
   let h='<div class="ctit">'+esc(pv.titre||"PV d'AG")+'</div>'
     +'<div style="font-size:13px;margin-bottom:8px">'+esc(fmtDateFr(pv.date))+' · '+esc(pvLibelleType(pv))+(pv.numero?' · n° '+esc(pv.numero):'')+' · '+pvLibelleStatut(pv)+'</div>';
+  if(pvRubriquesHtml(pv)) h+='<div style="margin-bottom:8px"><span style="font-size:12px;color:var(--gris)">Rubriques : </span>'+pvRubriquesHtml(pv)+'</div>';
   if(pv.decisions) h+='<div style="white-space:pre-wrap;font-size:13px;margin-bottom:10px">'+esc(pv.decisions)+'</div>';
   h+=pages.map(function(p){
     return '<img src="'+urlSure(p.img)+'" style="width:100%;border:1px solid var(--gris2);border-radius:6px;margin-bottom:8px">';
@@ -3303,6 +3323,9 @@ function pvOuvrirFormulaire(){
   document.getElementById('pv-type').value='ordinaire';
   document.getElementById('pv-titre').value='';
   document.getElementById('pv-decisions').value='';
+  document.getElementById('pv-rubriques-liste').innerHTML=pvRubriquesDisponibles().map(function(code){
+    return '<label style="display:block;font-weight:400;margin:3px 0;cursor:pointer"><input type="checkbox" value="'+esc(code)+'" style="width:auto;margin-right:6px">'+esc(libelleRubrique(code))+'</label>';
+  }).join('');
   document.getElementById('pv-pages-input').value='';
   document.getElementById('pv-btn-enregistrer-signer').style.display=pvPeutSigner()?'':'none';
   pvRendreApercu();
@@ -3410,6 +3433,7 @@ async function pvEnregistrer(signer){
       type:document.getElementById('pv-type').value,
       titre:titre,
       decisions:document.getElementById('pv-decisions').value.trim(),
+      rubriques:pvRubriquesCochees(),
       statut:'brouillon',
       nbPages:pvPagesEnAttente.length,
       createdBy:email,
