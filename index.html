@@ -4421,7 +4421,7 @@ function showVolaTab(tab){
 function showDtab(tab,btn){
   document.querySelectorAll('.dtab').forEach(b=>b.classList.remove('actif'));
   btn.classList.add('actif');
-  ['finances','presences','cultes'].forEach(t=>{
+  ['finances','presences','cultes','historique'].forEach(t=>{
     document.getElementById('dtab-'+t).style.display=t===tab?'':'none';
   });
   if(tab==='finances')  renderDashFinances();
@@ -6821,8 +6821,28 @@ function destGardeeParFiangonana(dest){
   const d=String(dest||'').trim().toLowerCase();
   return d===''||d==='fiangonana'||d==='église'||d==='eglise';
 }
+// Sorties « Raki-pisaorana → destination » (C7.1) : écrites au Grand Livre Fiangonana par le Rakitra.
+// Elles s'affichent aussi dans Vola mivoaka, en lecture seule (on les corrige dans le Rakitra du dimanche).
+// Leurs photos se rattachent au Rakitra du jour : identifiant 'rak_' + date.
+function lignesRakiSortie(livre){
+  if(livre!=='fiang') return [];
+  return (GL.fiang||[]).filter(function(e){return e.origine==='rakitra'&&e.rubrique==='C7.1'&&e.es==='S';}).map(function(e){
+    return {_rak:true,id:'gl_'+e._id,livre:'fiang',date:e.date,cat:'C7.1',montant:e.montant||0,desc:e.libelle||'',
+            page:e.page||'',piece:'',auteur:'',source:'caisse',nbPieces:0,_opId:'rak_'+e.date};
+  });
+}
+function htmlLigneRakiSortie(d){
+  return '<div class="depense-item">'
+    +'<div class="depense-top"><span style="font-size:11px;color:var(--texte2)">'+esc(d.date)+'</span>'
+    +'<span class="depense-cat">'+esc(d.desc||'Raki-pisaorana')+'</span>'
+    +'<span class="depense-montant">-'+fmt(d.montant)+' F</span>'
+    +badgePieces(d._opId,0)+'</div>'
+    +'<div style="font-size:11px;color:var(--texte2);margin-top:3px">🎁 Venant du Rakitra du '+esc(fmtDateFr(d.date))+' · à corriger dans le Rakitra (Historique → Recharger ce Rakitra)</div>'
+    +'</div>';
+}
+
 function afficherDepenses(livre){
-  const all=load(SK_DEP).filter(d=>d.livre===livre).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||((b.id||0)-(a.id||0)));
+  const all=load(SK_DEP).filter(d=>d.livre===livre).concat(lignesRakiSortie(livre)).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||((b.id||0)-(a.id||0)));
   const total=all.reduce((a,d)=>a+d.montant,0);
   const p=livre==='fiang'?'vf':'va';
   const tEl=document.getElementById(p+'-total');
@@ -6844,7 +6864,7 @@ function afficherDepenses(livre){
   const aff=all.filter(d=>passeFiltre(filtre,[d.date,fmtDateFr(d.date),d.cat,libelleRubrique(d.cat),d.desc,d.piece,d.page,d.auteur,fmt(d.montant)],d.montant,d.cat,d.date) && passePj(d));
   afficherResumeFiltre(p,filtre.actif?('<b>'+aff.length+'</b> dépense(s) sur '+all.length+' · total <b>'+fmt(aff.reduce((a,d)=>a+(d.montant||0),0))+' F</b>'):'');
   if(!aff.length){lEl.innerHTML='<div class="vide">Aucune dépense ne correspond à la recherche.</div>';return;}
-  lEl.innerHTML=aff.map(d=>`<div class="depense-item${correctionDep&&correctionDep.id===d.id?' en-cours':''}">
+  lEl.innerHTML=aff.map(d=>d._rak?htmlLigneRakiSortie(d):`<div class="depense-item${correctionDep&&correctionDep.id===d.id?' en-cours':''}">
     <div class="depense-top">
       <span style="font-size:11px;color:var(--texte2)">${esc(d.date)}</span>
       <span class="depense-cat">${esc(libelleRubrique(d.cat)||'—')}</span>
@@ -8229,7 +8249,7 @@ function renderLivre(livre){
       +'</div>'
       +htmlVersement(livre,e,vpr,peutVerser)
       +(e.nonRattache?'<div class="verse-nr">⚠️ Non rattaché au Grand Livre'+(e.motifNonRattache?' — '+esc(e.motifNonRattache):'')+'</div>':'')
-      +((e.depenseId||e.transfert||e.opbancaire)?'<div style="margin-top:6px">'+badgePieces(e.bordereauId||e.depenseId||e.opId,e.nbPieces)+'</div>':'')
+      +((e.depenseId||e.transfert||e.opbancaire)?'<div style="margin-top:6px">'+badgePieces(e.bordereauId||e.depenseId||e.opId,e.nbPieces)+'</div>':(e.origine==='rakitra'?'<div style="margin-top:6px">'+badgePieces('rak_'+e.date,0)+'</div>':''))
       +htmlControle(livre,e)
       +(canDelete?'<div style="display:flex;gap:8px;margin-top:6px">'+'<button data-id="'+esc(e._id||'')+'" data-livre="'+livre+'" onclick="modifierEcritureGL(this)" style="background:none;border:1px solid var(--bleu);border-radius:5px;color:var(--bleu);font-size:11px;cursor:pointer;padding:2px 8px">✏️ Modifier</button>'+'<button data-id="'+esc(e._id||'')+'" data-livre="'+livre+'" onclick="supprimerEcritureGL(this)" style="background:none;border:1px solid var(--rouge);border-radius:5px;color:var(--rouge);font-size:11px;cursor:pointer;padding:2px 8px">✕ Supprimer</button>'+'</div>':'')
       +'</div>';
@@ -9859,6 +9879,9 @@ function modifierEcritureGL(btn){
   if(!ec){alert('Écriture introuvable.');return;}
   // Ligne automatique « Anjarako voaray » : on rouvre la saisie complète du dimanche
   // (cartes, enveloppes, montants, total) plutôt que de ne changer que cette ligne.
+  // Ligne créée par un Rakitra (B1.1, B2, C7.1…) : on rouvre le Rakitra du dimanche, comme pour l'Anjarako.
+  // La correction passe ainsi par le formulaire (et les photos des pièces), pas par des champs à retaper.
+  if(livre==='fiang' && ec.origine==='rakitra' && ec.date){ _dateSelectionnee=ec.date; chargerRakitraHist(); return; }
   if(livre==='anj' && ec.auto===true && ec.rubrique==='ANJ-E1' && ec.date){ corrigerAnjDepuisGL(ec.date); return; }
   // Transfert ou opération bancaire : on la recharge dans le formulaire Opérations, comme l'Anjarako
   if(ec.transfert||ec.opbancaire){ corrigerOpDepuisGL(livre,ec); return; }
