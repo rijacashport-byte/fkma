@@ -2129,6 +2129,12 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
  <button class="btn btn-excel btn-full" onclick="exporterExcelSuiviAnjarako()" style="margin-top:8px"><span>📊</span> Exporter Excel (membres + mois + année)</button>
  </div>
 
+ <div class="card" id="suivi-personne" style="display:none">
+ <div class="card-titre">👤 Une personne : mois payés et non payés</div>
+ <div class="champ"><label>Choisir une personne</label><select id="suivi-personne-sel" onchange="renderSuiviPersonne()" style="width:100%"></select></div>
+ <div id="suivi-personne-res" style="margin-top:8px"></div>
+ </div>
+
  <div class="kpi-grid" style="grid-template-columns:1fr 1fr 1fr">
  <div class="kpi kv"><div class="kpi-icon">✅</div><div class="kpi-val" id="suivi-pct">0%</div><div class="kpi-lab">Ont payé</div></div>
  <div class="kpi kb"><div class="kpi-icon">💰</div><div class="kpi-val" id="suivi-montant">0 F</div><div class="kpi-lab">Total du mois</div></div>
@@ -5069,14 +5075,14 @@ function afficherPanneauScan(num){
     <div style="font-size:12px;font-weight:600;margin-bottom:6px">Mois payé(s) :</div>
     <div id="scan-mois" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px">
       ${mois.map(function(ym){
-        const d=deja(ym), av=!d&&payeAvant.has(ym);
+        // Plus de grisage des mois déjà payés : les vomieran ne voient pas qui a payé (confirmation à la validation)
+        const d=deja(ym), av=false;
         return `<label style="display:flex;align-items:center;gap:4px;border:1.5px solid ${d?'#ccc':(av?'#aaa':'var(--vert)')};border-radius:8px;padding:7px 5px;font-size:14px;${d||av?'color:#999;background:#f2f2f2':''}">
           <input type="checkbox" value="${ym}" ${d?'disabled':''} ${!d&&!av&&ym===base?'checked':''}>${moisCourt(ym,annee)}${d?' ✓':(av?' ✓ <small style="font-size:10px">déjà</small>':'')}</label>`;
       }).join('')}
     </div>
     <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;font-size:12px">Autre mois : <input type="month" id="scan-autre-mois" style="flex:1"></div>
     ${nbDeja?`<div style="font-size:11px;color:#666;margin-bottom:8px">✓ = déjà compté pour cette carte aujourd'hui (non cochable).</div>`:''}
-    ${payeAvant.size?`<div style="font-size:11px;color:#666;margin-bottom:8px">Gris « déjà » = payé à un culte précédent : tu peux quand même le cocher.</div>`:''}
     <div style="display:flex;gap:8px">
       <button type="button" class="btn btn-vert" style="margin:0;flex:2" onclick="validerScanCarte()">✅ Valider</button>
       <button type="button" class="btn btn-gris" style="margin:0;flex:1" onclick="reprendreScan(msgAnnulScan())">✖ Annuler</button>
@@ -5145,15 +5151,17 @@ async function validerScanCarte(){
   const parNom=s.mode==='nom';
   const alerte=!m?'carte '+num+' scannée mais absente de la liste des membres'
     :(m.actif===false?'carte '+num+(parNom?' choisie par nom':' scannée')+' mais désactivée dans la liste des membres':'');
-  const doublons=[], dejaAvant=[];
+  const doublons=[];
+  // Mois déjà payés à un culte précédent : on demande avant d'ajouter (doublon de paiement)
   const payeAvant=moisDejaPayesCarte(num);
+  const dejaPayes=choisis.filter(function(ym){return payeAvant.has(ym)&&!enveloppesJour.some(function(e){return e.carte===num&&e.mois===ym;});});
+  if(dejaPayes.length&&!confirm((m&&m.nom?m.nom:'Cette carte')+' a déjà payé pour : '+dejaPayes.map(moisLabel).join(', ')+'.\n\nContinuer quand même (second paiement) ?')){
+    dejaPayes.forEach(function(ym){ choisis.splice(choisis.indexOf(ym),1); });
+  }
   let aAjouter=[];
   choisis.sort().forEach(function(ym){
     if(enveloppesJour.some(function(e){return e.carte===num&&e.mois===ym;})) doublons.push(moisLabel(ym));
-    else {
-      aAjouter.push({carte:num,mois:ym});
-      if(payeAvant.has(ym)) dejaAvant.push(moisLabel(ym));
-    }
+    else aAjouter.push({carte:num,mois:ym});
   });
   // Envoi aux autres téléphones
   let autresTel=[], echec='';
@@ -5180,7 +5188,6 @@ async function validerScanCarte(){
   if(autresTel.length||echec) bipScan(false);
   reprendreScan((ajoutes?'✅ Carte '+num+(m&&m.nom?' — '+esc(m.nom):'')+' : '+ajoutes+' mois ajouté'+(ajoutes>1?'s':'')+'.':'')
     +(doublons.length?' ⚠️ Déjà compté sur ce téléphone : '+esc(doublons.join(', '))+'.':'')
-    +(dejaAvant.length?' ℹ️ Déjà payé à un culte précédent (ajouté quand même) : '+esc(dejaAvant.join(', '))+'.':'')
     +(autresTel.length?' ⚠️ Déjà scanné par un autre téléphone : '+esc(autresTel.map(function(x){return moisLabel(x.mois)+' ('+nomCompte(x.par)+')';}).join(', '))+'.':'')
     +(echec&&ajoutes?'<br><span style="color:#ffb3a7">⚠️ Non envoyé aux autres téléphones ('+esc(echec)+') : gardé sur ce téléphone seulement.</span>':''));
 }
@@ -6479,8 +6486,40 @@ function renderSuiviValopy(ym){
   el.innerHTML=html;
 }
 
+// Vue personnelle (secrétaire et diacres seulement, onglet Suivi) : choisir une personne →
+// ses mois payés et non payés sur la fenêtre des 12 mois. Jamais affichée aux autres rôles.
+function renderSuiviPersonne(){
+  const card=document.getElementById('suivi-personne');
+  if(!card) return;
+  if(!aAccesSuiviAnj()){ card.style.display='none'; return; }
+  card.style.display='';
+  const sel=document.getElementById('suivi-personne-sel');
+  const res=document.getElementById('suivi-personne-res');
+  const membres=load(SK_ANJ_M).slice().sort(function(a,b){return String(a.num).localeCompare(String(b.num),'fr',{numeric:true});});
+  const courant=sel.value;
+  sel.innerHTML='<option value="">— Choisir une personne —</option>'+membres.map(function(m){
+    return '<option value="'+esc(String(m.num))+'"'+(String(m.num)===courant?' selected':'')+'>'
+      +esc(String(m.num).padStart(4,'0'))+' — '+esc(m.nom||'(sans nom)')+(m.actif===false?' (désactivée)':'')+'</option>';
+  }).join('');
+  const m=membres.find(function(x){return String(x.num)===sel.value;});
+  if(!m){ res.innerHTML='<div class="vide">Choisis une personne pour voir ses mois.</div>'; return; }
+  const mois=fenetreMoisScan();
+  const pay=mois.filter(function(ym){return cartesPayeesPourMois(ym).has(m.num);});
+  const non=mois.filter(function(ym){return pay.indexOf(ym)<0;});
+  const ligne=function(ym,ok){
+    return '<div style="font-size:13px;padding:3px 0;color:'+(ok?'var(--vert)':'var(--rouge)')+'">'+(ok?'✅':'❌')+' '+moisLabel(ym)+'</div>';
+  };
+  res.innerHTML='<div style="font-size:13px;font-weight:700;margin-bottom:6px">'+esc(m.nom||'')+' · carte n°'+esc(String(m.num).padStart(4,'0'))+'</div>'
+    +'<div style="font-size:12px;font-weight:700;color:var(--texte2);margin:6px 0 2px">PAYÉS ('+pay.length+')</div>'
+    +(pay.map(function(ym){return ligne(ym,true);}).join('')||'<div class="vide">Aucun mois payé</div>')
+    +'<div style="font-size:12px;font-weight:700;color:var(--texte2);margin:10px 0 2px">NON PAYÉS ('+non.length+')</div>'
+    +(non.map(function(ym){return ligne(ym,false);}).join('')||'<div class="vide">Tous les mois sont payés</div>')
+    +'<div style="font-size:11px;color:var(--texte2);margin-top:8px">Fenêtre : '+esc(moisLabel(mois[0]))+' → '+esc(moisLabel(mois[mois.length-1]))+'</div>';
+}
+
 function renderSuiviPaiements(){
   if(!aAccesSuiviAnj()) return;
+  renderSuiviPersonne();
   const ym=document.getElementById('suivi-mois')?.value||moisActuel();
   const membres=load(SK_ANJ_M).filter(function(m){return m.actif!==false;});
   const cartesPayees=cartesPayeesPourMois(ym);
