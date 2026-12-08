@@ -5141,6 +5141,16 @@ function nomCompte(email){
   const c=(typeof ROLES_CONFIG!=='undefined'&&ROLES_CONFIG&&ROLES_CONFIG[email])||{};
   return c.nom||c.prenom||String(email||'?').split('@')[0];
 }
+// Mois de la fenêtre antérieurs au dernier mois choisi, ni déjà payés (culte précédent),
+// ni déjà dans la liste du dimanche, ni choisis ici. Sert au rappel avant enregistrement.
+function moisAnterieursNonPayes(num,choisis){
+  if(!choisis.length) return [];
+  const dernier=choisis.slice().sort().pop();
+  const couverts=moisDejaPayesCarte(num);
+  enveloppesJour.forEach(function(e){ if(e.carte===num) couverts.add(e.mois); });
+  choisis.forEach(function(ym){ couverts.add(ym); });
+  return fenetreMoisScan().filter(function(ym){ return ym<dernier && !couverts.has(ym); });
+}
 async function validerScanCarte(){
   const s=scanEtat; if(!s||!s.carte||s.envoi) return;
   const num=s.carte;
@@ -5158,6 +5168,11 @@ async function validerScanCarte(){
   const dejaPayes=choisis.filter(function(ym){return payeAvant.has(ym)&&!enveloppesJour.some(function(e){return e.carte===num&&e.mois===ym;});});
   if(dejaPayes.length&&!confirm((m&&m.nom?m.nom:'Cette carte')+' a déjà payé pour : '+dejaPayes.map(moisLabel).join(', ')+'.\n\nContinuer quand même (second paiement) ?')){
     dejaPayes.forEach(function(ym){ choisis.splice(choisis.indexOf(ym),1); });
+  }
+  // Rappel : mois antérieurs au(x) mois enregistré(s) et toujours non payés (ex. déc payé, nov pas payé)
+  const manquants=moisAnterieursNonPayes(num,choisis);
+  if(manquants.length&&!confirm((m&&m.nom?m.nom:'Cette carte')+' n\'a pas encore payé pour : '+manquants.map(moisLabel).join(', ')+'.\n\nRappel : ces mois sont avant ceux que tu enregistres.\n\nEnregistrer quand même ?')){
+    return;   // rien n'est enregistré : l'utilisateur peut cocher les mois manquants
   }
   let aAjouter=[];
   choisis.sort().forEach(function(ym){
