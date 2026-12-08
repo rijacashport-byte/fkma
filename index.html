@@ -2294,8 +2294,10 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
  <div id="hist-actions" style="display:none;display:flex;flex-direction:column;gap:8px">
  <button class="btn btn-bleu" onclick="chargerRakitraHist()"><span>🙏</span> Recharger ce Rakitra</button>
  <button class="btn btn-or"   onclick="chargerAnjHist()"><span>📨</span> Recharger cet Anjarako</button>
+ <button class="btn btn-gris" id="btn-rapport-hist" style="display:none" onclick="voirCompteRenduAnj()"><span>📋</span> Voir le compte rendu de la lecture</button>
  </div>
  <div id="hist-info" style="font-size:12px;color:var(--texte2);margin-top:8px;padding:8px 10px;background:var(--gris1);border-radius:7px;display:none"></div>
+ <div id="hist-rapport"></div>
  <button class="btn btn-excel btn-full" onclick="exporterHistoriqueExcel()" style="margin-top:10px"><span>📊</span> Exporter l'historique (Excel : Rakitra, Anjarako, cultes)</button>
  </div>
  </div>
@@ -7427,6 +7429,10 @@ async function chargerSaisieDate(date){
   _dateSelectionnee=date;
   const actions=document.getElementById('hist-actions');
   const info=document.getElementById('hist-info');
+  // Compte rendu de la lecture : seulement pour le secrétaire et les diacres, et pas d'un dimanche à l'autre
+  const zoneRap=document.getElementById('hist-rapport'); if(zoneRap) zoneRap.innerHTML='';
+  rapportHistCourant=null;
+  const btnRap=document.getElementById('btn-rapport-hist'); if(btnRap) btnRap.style.display=peutLireCartesAnj()?'':'none';
   if(!date){actions.style.display='none';info.style.display='none';return;}
   // Chercher dans Firebase
   let rak=null,anj=null;
@@ -7481,6 +7487,69 @@ async function chargerRakitraHist(){
   if(document.getElementById('observations')) document.getElementById('observations').value=rak.obs||'';
   calculerRakitra();
   alert('✅ Rakitra du '+rak.date+' rechargé — modifie et enregistre.');
+}
+
+// ── COMPTE RENDU DE LA LECTURE, EN LECTURE SEULE (relisible à tête reposée) ──
+// Secrétaire et diacres. Source : anjarako_cartes/{date}.rapportLecture, sinon la copie locale.
+// Case « revu » par alerte : enregistrée dans rapportLecture.revus (clé « n° lecture-n° alerte »).
+let rapportHistCourant=null;
+async function chargerRapportDate(date){
+  let rap=null;
+  if(_db){
+    try{ const c=await _fs.getDoc(_fs.doc(_db,'anjarako_cartes',date)); if(c.exists()) rap=c.data().rapportLecture||null; }
+    catch(e){ console.log('Compte rendu :',e.message); }
+  }
+  if(!rap){ const loc=load(SK_ANJ_H).find(h=>h.date===date); rap=(loc&&loc.rapportLecture)||null; }
+  return rap;
+}
+async function voirCompteRenduAnj(){
+  if(!_dateSelectionnee){alert('Veuillez choisir une date.');return;}
+  if(!peutLireCartesAnj()){alert('Le compte rendu de la lecture est réservé au secrétaire et aux diacres.');return;}
+  const zone=document.getElementById('hist-rapport'); if(!zone) return;
+  zone.innerHTML='<div style="font-size:12px;color:var(--texte2);margin-top:8px">⏳ Chargement…</div>';
+  const rap=await chargerRapportDate(_dateSelectionnee);
+  rapportHistCourant=rap?Object.assign({},rap,{date:_dateSelectionnee}):null;
+  afficherRapportHist();
+}
+function afficherRapportHist(){
+  const zone=document.getElementById('hist-rapport'); if(!zone) return;
+  const r=rapportHistCourant;
+  if(!r||!(r.lectures||[]).length){ zone.innerHTML='<div style="font-size:12px;color:var(--texte2);margin-top:8px;padding:8px 10px">Aucun compte rendu de lecture de fiche pour ce dimanche.</div>'; return; }
+  const revus=r.revus||{};
+  const quand=function(iso){ const d=new Date(iso); return isNaN(d)?'':d.toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'}); };
+  const nomPar=function(em){ return (ROLES_CONFIG[em]||{}).nom||em; };
+  zone.innerHTML='<div style="margin-top:8px;padding:10px;border-radius:8px;background:var(--gris1);font-size:13px;line-height:1.45">'
+    +'<b>📋 Compte rendu de la lecture — '+esc(fmtDateFr(r.date))+'</b> <span style="font-size:11px;color:var(--texte2)">(lecture seule)</span>'
+    +r.lectures.map(function(l,i){
+      const alertes=l.alertes||[];
+      return '<div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(0,0,0,.08)"><b>Page '+esc(l.page||'')+'</b> — lue le '+esc(quand(l.le))+(l.par?' par '+esc(nomPar(l.par)):'')
+        +'<br>'+esc(l.resume||'')
+        +(alertes.length
+          ?'<div style="margin-top:6px">'+alertes.map(function(a,j){
+              const cle=i+'-'+j, v=revus[cle];
+              return '<label style="display:flex;gap:6px;align-items:flex-start;margin:4px 0;font-size:12.5px;'+(v?'color:var(--texte2)':'')+'">'
+                +'<input type="checkbox" '+(v?'checked':'')+' onchange="marquerRevuAnj(\''+cle+'\',this.checked)" style="margin-top:3px">'
+                +'<span>'+esc(a)+(v?'<br><i>revu par '+esc(nomPar(v.par))+' le '+esc(quand(v.le))+'</i>':'')+'</span></label>';
+            }).join('')+'</div>'
+          :'<br>✅ Tous les contrôles étaient bons.')
+        +((l.infos||[]).length?'<div style="margin-top:4px;color:var(--texte2)">'+l.infos.map(function(a){return 'ℹ️ '+esc(a);}).join('<br>')+'</div>':'')
+        +'</div>';
+    }).join('')
+    +'</div>';
+}
+async function marquerRevuAnj(cle,coche){
+  const r=rapportHistCourant; if(!r) return;
+  const revus=Object.assign({},r.revus||{});
+  if(coche) revus[cle]={par:emailConnecte(),le:new Date().toISOString()}; else delete revus[cle];
+  // Firebase d'abord : si ça échoue, rien ne change à l'écran
+  try{
+    if(!_db) throw new Error('Firebase non connecté');
+    await _fs.updateDoc(_fs.doc(_db,'anjarako_cartes',r.date),{'rapportLecture.revus':revus});
+  }catch(e){ alert('Case non enregistrée ('+((e&&e.message)||'erreur')+'). Réessaie.'); afficherRapportHist(); return; }
+  rapportHistCourant.revus=revus;
+  const hs=load(SK_ANJ_H); const h=hs.find(x=>x.date===r.date);
+  if(h&&h.rapportLecture){ h.rapportLecture.revus=revus; save(SK_ANJ_H,hs); }
+  afficherRapportHist();
 }
 
 async function chargerAnjHist(){
