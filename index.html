@@ -2131,7 +2131,8 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
 
  <div class="card" id="suivi-personne" style="display:none">
  <div class="card-titre">👤 Une personne : mois payés et non payés</div>
- <div class="champ"><label>Choisir une personne</label><select id="suivi-personne-sel" onchange="renderSuiviPersonne()" style="width:100%"></select></div>
+ <div class="champ"><label>Chercher une personne</label><input type="search" id="suivi-personne-q" class="f-txt" placeholder="🔎 Nom ou n° de carte" autocomplete="off" oninput="renderSuiviPersonne()" style="width:100%"></div>
+ <div class="champ"><label>Choisir une personne</label><select id="suivi-personne-sel" onchange="renderSuiviPersonne()" style="width:100%"></select><div id="suivi-personne-res-q" style="font-size:11px;color:var(--texte2);margin-top:4px"></div></div>
  <div id="suivi-personne-res" style="margin-top:8px"></div>
  </div>
 
@@ -6496,13 +6497,23 @@ function renderSuiviPersonne(){
   const sel=document.getElementById('suivi-personne-sel');
   const res=document.getElementById('suivi-personne-res');
   const membres=load(SK_ANJ_M).slice().sort(function(a,b){return String(a.num).localeCompare(String(b.num),'fr',{numeric:true});});
-  const courant=sel.value;
-  sel.innerHTML='<option value="">— Choisir une personne —</option>'+membres.map(function(m){
+  // Recherche par nom ou par n° de carte (avec ou sans zéros devant : 12 ou 0012)
+  const qEl=document.getElementById('suivi-personne-q');
+  const q=dySansAccent((qEl&&qEl.value)||'').trim();
+  const filtres=!q ? membres : membres.filter(function(x){
+    return String(x.num).indexOf(q)>=0 || String(x.num).padStart(4,'0').indexOf(q)>=0 || dySansAccent(x.nom||'').indexOf(q)>=0;
+  });
+  let courant=sel.value;
+  // Une seule personne trouvée : on la sélectionne directement
+  if(q && filtres.length===1) courant=String(filtres[0].num);
+  const resQ=document.getElementById('suivi-personne-res-q');
+  if(resQ) resQ.textContent=q ? (filtres.length+' résultat(s) sur '+membres.length) : '';
+  sel.innerHTML='<option value="">— Choisir une personne —</option>'+filtres.map(function(m){
     return '<option value="'+esc(String(m.num))+'"'+(String(m.num)===courant?' selected':'')+'>'
       +esc(String(m.num).padStart(4,'0'))+' — '+esc(m.nom||'(sans nom)')+(m.actif===false?' (désactivée)':'')+'</option>';
   }).join('');
-  const m=membres.find(function(x){return String(x.num)===sel.value;});
-  if(!m){ res.innerHTML='<div class="vide">Choisis une personne pour voir ses mois.</div>'; return; }
+  const m=filtres.find(function(x){return String(x.num)===courant;});
+  if(!m){ res.innerHTML='<div class="vide">'+(q&&!filtres.length?'Aucune personne trouvée pour « '+esc(q)+' ».':'Choisis une personne pour voir ses mois.')+'</div>'; return; }
   const mois=fenetreMoisScan();
   const pay=mois.filter(function(ym){return cartesPayeesPourMois(ym).has(m.num);});
   const non=mois.filter(function(ym){return pay.indexOf(ym)<0;});
