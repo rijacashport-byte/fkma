@@ -1936,6 +1936,7 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
   <div style="font-size:11px;font-weight:600;color:var(--texte2);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">📅 Date du culte</div>
   <select id="wa-complet-date" style="width:100%;border:1.5px solid var(--gris2);border-radius:7px;padding:9px 11px;font-size:14px;font-family:'Inter',sans-serif;background:var(--surf);margin-bottom:8px"></select>
   <button type="button" class="btn btn-wa btn-full" id="wa-complet-go" onclick="partagerWAComplet()">💬 Préparer le message WhatsApp</button>
+  <div id="wa-complet-resultat" style="display:none;margin-top:10px"></div>
  </div>
  <button class="btn btn-wa"    onclick="partagerWAAnjarako()"><span>💬</span> WhatsApp</button>
  <button class="btn btn-excel" onclick="exporterExcelAnjarako()"><span>📊</span> Excel</button>
@@ -6969,7 +6970,7 @@ function texteWARakitra(d){
   d=Object.assign({lb:[],lp:[],lrpb:[],lrpp:[],totalRP:0},d);
   if(d.totalRakitra==null) d.totalRakitra=d.total||0;
   const rakis=d.rakis||[], diacres=d.diacres||[];
-  let m=`🙏 *FKMA — RAKITRA DU ${d.date}*\n━━━━━━━━━━━━━━━━━\n`;
+  let m=`🙏 *FKMA — RAKITRA DU ${fmtDateFr(d.date)}*\n━━━━━━━━━━━━━━━━━\n`;
   d.lb.forEach(l=>{if(l.q>0)m+=`  ${l.v.toLocaleString('fr-FR').replace(/[\u202f\u2009]/g,'\u00a0')} F × ${l.q} = ${fmt(l.s)} F\n`;});
   d.lp.forEach(l=>{if(l.q>0)m+=`  ${l.v} F × ${l.q} = ${fmt(l.s)} F\n`;});
   m+=`➜ *Rakitra : ${fmt(d.totalRakitra)} FCFA*\n`;
@@ -6999,7 +7000,7 @@ function texteWAAnjarako(rec){
   const total=rec?(rec.total||0):(parseInt(document.getElementById('anj-total')?.value)||0);
   // Nombre retenu : n° de carte saisis (ou nombre saisi directement) ; à défaut, enveloppes comptées avec les montants
   const nb = rec?nbEnvelopesRec(rec):compteEnveloppes().officiel;
-  let m=`📨 *ANJARAKO — ${date}*\n📩 ${nb} enveloppes | 💰 ${fmt(total)} FCFA\n`;
+  let m=`📨 *ANJARAKO — ${fmtDateFr(date)}*\n📩 ${nb} enveloppes | 💰 ${fmt(total)} FCFA\n`;
   const parMois={};
   (rec?(rec.enveloppes||[]):enveloppesJour).forEach(e=>{if(!parMois[e.mois])parMois[e.mois]=[];parMois[e.mois].push(e.carte);});
   Object.keys(parMois).sort().forEach(mo=>{m+=`  ${moisLabel(mo)} : cartes ${parMois[mo].sort((a,b)=>a-b).join(', ')}\n`;});
@@ -7067,13 +7068,15 @@ async function donneesWADate(date){
   if(a){ a=Object.assign({},a); delete a.enveloppes; if(!cartes&&peutLireCartesAnj()&&loc&&loc.enveloppes) cartes=loc.enveloppes; if(cartes) a.enveloppes=cartes; }
   return {j,r,a};
 }
+// 20/12/2026 — plus de fenêtre ouverte automatiquement (le téléphone et certains navigateurs la bloquaient,
+// et une erreur faisait disparaître la fenêtre sans rien afficher). Le message s'affiche dans la carte :
+// bouton « Copier le texte » et bouton « Ouvrir WhatsApp » (un simple clic, jamais bloqué).
 async function partagerWAComplet(){
   const choix=document.getElementById('wa-complet-date')?.value||'';
   if(choix==='ecran'){ partagerWAEcran(); return; }
   if(!choix){ alert('Choisis une date.'); return; }
-  // Fenêtre ouverte tout de suite (pendant le clic) : sinon le téléphone bloque l'ouverture après la lecture des données
-  const fen=window.open('about:blank','_blank');
-  let url='';
+  const zone=document.getElementById('wa-complet-resultat');
+  if(zone) zone.style.display='none';
   const btn=document.getElementById('wa-complet-go'); if(btn){ btn.disabled=true; btn.textContent='⏳ Préparation…'; }
   try{
     const d=await donneesWADate(choix);
@@ -7084,12 +7087,43 @@ async function partagerWAComplet(){
     if(!parties.length){ alert('Rien d\'enregistré pour le '+fmtDateFr(choix)+'.'); return; }
     parties.push(texteWAObjectifsAnj(choix,d.a));
     if(manque.length&&!confirm('Pas enregistré pour le '+fmtDateFr(choix)+' : '+manque.join(', ')+'.\n\nPréparer le message sans ces parties ?')) return;
-    url='https://wa.me/?text='+encodeURIComponent(parties.join('\n━━━━━━━━━━━━━━━━━━━━\n\n')+'\n_FKMA Abidjan_');
+    afficherResultatWA(parties.join('\n━━━━━━━━━━━━━━━━━━━━\n\n')+'\n_FKMA Abidjan_');
+  }catch(e){
+    console.log('WhatsApp rapport complet :',e);
+    alert('Erreur en préparant le message : '+(e&&e.message?e.message:e)+'\n\nDétail dans la console (F12).');
   } finally {
-    if(url){ if(fen) fen.location.href=url; else window.open(url,'_blank'); }
-    else if(fen) fen.close();
     if(btn){ btn.disabled=false; btn.textContent='💬 Préparer le message WhatsApp'; }
   }
+}
+// Affiche le message prêt à envoyer : texte copiable + lien WhatsApp
+function afficherResultatWA(texte){
+  const zone=document.getElementById('wa-complet-resultat');
+  if(!zone) return;
+  zone.innerHTML='';
+  const t=document.createElement('textarea');
+  t.id='wa-complet-texte'; t.readOnly=true; t.value=texte;
+  t.style.cssText='width:100%;min-height:200px;border:1.5px solid var(--gris2);border-radius:7px;padding:8px;font-size:12px;font-family:inherit;background:var(--surf);box-sizing:border-box';
+  zone.appendChild(t);
+  const ligne=document.createElement('div');
+  ligne.style.cssText='display:flex;gap:8px;margin-top:8px;flex-wrap:wrap';
+  const bc=document.createElement('button'); bc.type='button'; bc.className='btn btn-full';
+  bc.textContent='📋 Copier le texte'; bc.onclick=copierWAComplet;
+  const a=document.createElement('a'); a.className='btn btn-wa btn-full';
+  a.href='https://wa.me/?text='+encodeURIComponent(texte); a.target='_blank'; a.rel='noopener';
+  a.style.cssText='text-align:center;text-decoration:none'; a.textContent='💬 Ouvrir WhatsApp';
+  ligne.appendChild(bc); ligne.appendChild(a);
+  zone.appendChild(ligne);
+  zone.style.display='block';
+}
+function copierWAComplet(){
+  const t=document.getElementById('wa-complet-texte'); if(!t) return;
+  const msgKo='Copie impossible : sélectionne le texte dans la case et copie-le à la main.';
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t.value).then(function(){alert('✅ Message copié.');},function(){ t.select(); alert(document.execCommand('copy')?'✅ Message copié.':msgKo); });
+    return;
+  }
+  t.select();
+  alert(document.execCommand('copy')?'✅ Message copié.':msgKo);
 }
 // Message à partir de la saisie à l'écran (pas encore enregistrée)
 function partagerWAEcran(){
