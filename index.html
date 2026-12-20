@@ -7021,16 +7021,19 @@ function saisieEcranWA(){
   const totRak=snapRakitra().total||0, totAnj=parseInt(document.getElementById('anj-total')?.value)||0;
   return (totRak>0||totAnj>0)?(document.getElementById('rak-date-input')?.value||''):'';
 }
+// Erreurs de lecture Firebase pour le message WhatsApp (affichées dans la carte, pour le diagnostic)
+let _waErreurs=[];
 async function datesRapportsWA(){
   const m={};
+  _waErreurs=[];
   const add=function(d,k){ if(!/^\d{4}-\d{2}-\d{2}$/.test(d||'')) return; (m[d]=m[d]||{date:d})[k]=true; };
   if(!_db&&window._db){_db=window._db;_fs=window._fs;}
   if(_db){
     for(const [col,k] of [['journal_k45','j'],['rakitra','r'],['anjarako','a']]){
       try{ const s=await _fs.getDocs(_fs.collection(_db,col)); s.forEach(function(x){add(x.data().date,k);}); }
-      catch(e){ console.log('WhatsApp, dates '+col+' :',e.message); }
+      catch(e){ console.log('WhatsApp, dates '+col+' :',e.message); _waErreurs.push('❌ '+col+' : '+e.message); }
     }
-  }
+  } else _waErreurs.push('❌ Firebase non connecté');
   load(SK_RAKITRA).forEach(function(h){add(h.date,'r');});
   load(SK_ANJ_H).forEach(function(h){add(h.date,'a');});
   return Object.values(m).sort(function(a,b){return b.date.localeCompare(a.date);});
@@ -7048,14 +7051,17 @@ async function ouvrirWAComplet(){
   if(ecran) h+='<option value="ecran">✏️ Saisie à l\'écran, pas encore enregistrée ('+esc(fmtDateFr(ecran))+')</option>';
   sel.innerHTML=h||'<option value="">Aucune saisie enregistrée trouvée</option>';
   if(dates.length) sel.value=dates[0].date;   // par défaut : la dernière date de culte enregistrée
+  if(_waErreurs.length) afficherEtatWA('Lecture Firebase impossible :\n'+_waErreurs.join('\n'));
+  else afficherEtatWA('Choisis la date, puis « Préparer le message WhatsApp ».');
 }
 async function donneesWADate(date){
   let j=null,r=null,a=null,cartes=null;
+  _waErreurs=[];
   if(!_db&&window._db){_db=window._db;_fs=window._fs;}
   if(_db){
     const parDate=async function(col){
       try{ let x=null; const s=await _fs.getDocs(_fs.query(_fs.collection(_db,col),_fs.where('date','==',date))); s.forEach(function(ds){ if(!x) x=ds.data(); }); return x; }
-      catch(e){ console.log('WhatsApp, '+col+' :',e.message); return null; }
+      catch(e){ console.log('WhatsApp, '+col+' :',e.message); _waErreurs.push('❌ '+col+' : '+e.message); return null; }
     };
     j=await parDate('journal_k45'); r=await parDate('rakitra'); a=await parDate('anjarako');
     if(a&&peutLireCartesAnj()){
@@ -7071,35 +7077,54 @@ async function donneesWADate(date){
 // 20/12/2026 — plus de fenêtre ouverte automatiquement (le téléphone et certains navigateurs la bloquaient,
 // et une erreur faisait disparaître la fenêtre sans rien afficher). Le message s'affiche dans la carte :
 // bouton « Copier le texte » et bouton « Ouvrir WhatsApp » (un simple clic, jamais bloqué).
+// Ce que l'appli a trouvé pour la date : trouvé / non trouvé, et les erreurs de lecture Firebase
+function etatWA(d){
+  const ligne=function(nom,x){ return nom+' : '+(x?'✅ trouvé':'⚠️ non trouvé'); };
+  let t='Données lues pour cette date :\n'+[ligne('Journal du culte',d.j),ligne('Rakitra',d.r),ligne('Anjarako',d.a)].join('\n');
+  if(_waErreurs.length) t+='\n\nLecture Firebase impossible :\n'+_waErreurs.join('\n');
+  return t;
+}
+// Affiche seulement un état (texte simple, sans message à envoyer)
+function afficherEtatWA(texte){
+  const zone=document.getElementById('wa-complet-resultat');
+  if(!zone) return;
+  zone.innerHTML='';
+  const p=document.createElement('div');
+  p.style.cssText='font-size:12px;white-space:pre-line;padding:8px;border-radius:7px;background:var(--gris1);color:var(--texte)';
+  p.textContent=texte;
+  zone.appendChild(p);
+  zone.style.display='block';
+}
 async function partagerWAComplet(){
   const choix=document.getElementById('wa-complet-date')?.value||'';
   if(choix==='ecran'){ partagerWAEcran(); return; }
-  if(!choix){ alert('Choisis une date.'); return; }
-  const zone=document.getElementById('wa-complet-resultat');
-  if(zone) zone.style.display='none';
+  if(!choix){ afficherEtatWA('Choisis une date dans la liste.'); return; }
   const btn=document.getElementById('wa-complet-go'); if(btn){ btn.disabled=true; btn.textContent='⏳ Préparation…'; }
+  afficherEtatWA('⏳ Lecture des données du '+fmtDateFr(choix)+'…');
   try{
     const d=await donneesWADate(choix);
+    const etat=etatWA(d);
     const parties=[], manque=[];
     if(d.j) parties.push(texteWAJournal(d.j)); else manque.push('Journal du culte');
     if(d.r) parties.push(texteWARakitra(d.r)); else manque.push('Rakitra');
     if(d.a) parties.push(texteWAAnjarako(d.a)); else manque.push('Anjarako');
-    if(!parties.length){ alert('Rien d\'enregistré pour le '+fmtDateFr(choix)+'.'); return; }
+    if(!parties.length){ afficherEtatWA(etat+'\n\nRien à envoyer pour le '+fmtDateFr(choix)+'.'); return; }
     parties.push(texteWAObjectifsAnj(choix,d.a));
-    if(manque.length&&!confirm('Pas enregistré pour le '+fmtDateFr(choix)+' : '+manque.join(', ')+'.\n\nPréparer le message sans ces parties ?')) return;
-    afficherResultatWA(parties.join('\n━━━━━━━━━━━━━━━━━━━━\n\n')+'\n_FKMA Abidjan_');
+    if(manque.length&&!confirm('Pas enregistré pour le '+fmtDateFr(choix)+' : '+manque.join(', ')+'.\n\nPréparer le message sans ces parties ?')){ afficherEtatWA(etat); return; }
+    afficherResultatWA(parties.join('\n━━━━━━━━━━━━━━━━━━━━\n\n')+'\n_FKMA Abidjan_', etat);
   }catch(e){
     console.log('WhatsApp rapport complet :',e);
-    alert('Erreur en préparant le message : '+(e&&e.message?e.message:e)+'\n\nDétail dans la console (F12).');
+    afficherEtatWA('❌ Erreur : '+(e&&e.message?e.message:e)+'\n\nDétail dans la console (F12).');
   } finally {
     if(btn){ btn.disabled=false; btn.textContent='💬 Préparer le message WhatsApp'; }
   }
 }
 // Affiche le message prêt à envoyer : texte copiable + lien WhatsApp
-function afficherResultatWA(texte){
+function afficherResultatWA(texte,etat){
   const zone=document.getElementById('wa-complet-resultat');
   if(!zone) return;
   zone.innerHTML='';
+  if(etat){ const pe=document.createElement('div'); pe.style.cssText='font-size:12px;white-space:pre-line;padding:8px;border-radius:7px;background:var(--gris1);color:var(--texte);margin-bottom:8px'; pe.textContent=etat; zone.appendChild(pe); }
   const t=document.createElement('textarea');
   t.id='wa-complet-texte'; t.readOnly=true; t.value=texte;
   t.style.cssText='width:100%;min-height:200px;border:1.5px solid var(--gris2);border-radius:7px;padding:8px;font-size:12px;font-family:inherit;background:var(--surf);box-sizing:border-box';
