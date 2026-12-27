@@ -4309,7 +4309,8 @@ function libelleRubrique(code){
   for(let i=0;i<sels.length;i++){
     const sel=document.getElementById(sels[i]); if(!sel) continue;
     const o=Array.prototype.find.call(sel.options,function(x){return x.value===code;});
-    if(o&&o.value) return sels[i]==='vf-cat'?o.text:code+' — '+o.text;
+    // vf-cat et ec-rub : le texte de l'option contient déjà le code (« B3 — … »)
+    if(o&&o.value) return (sels[i]==='vf-cat'||sels[i]==='ec-rub')?o.text:code+' — '+o.text;
   }
   // Rubriques des écritures automatiques (pas dans les listes du formulaire)
   const AUTO={'B1.1':'Rakitra','B2':'Raki-pisaorana','C6.1':'Fampitaovana (ancien code, à recoder en C6.1.x)','ANJ-E1':'Anjarako voaray','VB':'Versement banque','K45-INFO':'Raki-pandraisana (ancien)'};
