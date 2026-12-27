@@ -1411,7 +1411,7 @@ body.role-diacre_journal #scan-duo{display:none !important;}
 body.lecture-seule #app-content::before{content:'👁️ Lecture seule : consultation et exports uniquement';display:block;margin-bottom:10px;
   padding:8px 12px;border-radius:8px;background:var(--tint-bleu);color:var(--bleu);font-size:12.5px;font-weight:600;}
 body.lecture-seule #fiche-lecture-card, body.lecture-seule #bv-card, body.lecture-seule #vf-card, body.lecture-seule #va-card,
-body.lecture-seule #k45-form-zone, body.lecture-seule #tr-card, body.lecture-seule #ob-card, body.lecture-seule #scan-duo, body.lecture-seule #btn-nom-anj,
+body.lecture-seule #k45-form-zone, body.lecture-seule #tr-card, body.lecture-seule #ob-card, body.lecture-seule #ec-card, body.lecture-seule #scan-duo, body.lecture-seule #btn-nom-anj,
 body.lecture-seule [onclick*="enregistrer"], body.lecture-seule [onclick*="ajouter"], body.lecture-seule [onclick*="supprimer"],
 body.lecture-seule [onclick*="annuler"], body.lecture-seule [onclick*="modifier"], body.lecture-seule [onclick*="Correction"],
 body.lecture-seule [onclick*="verser"], body.lecture-seule [onclick*="faireTransfert"], body.lecture-seule [onclick*="importer"],
@@ -2711,6 +2711,33 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
     🏦 Opérations bancaires — SIB Rakitra, SIB Anjarako & SIB K45
  </div>
  <aside id="ops-correction-banner"></aside>
+
+ <!-- Entrée en espèces dans la caisse Fiangonana (recette hors culte, régularisation) -->
+ <div class="card" id="ec-card">
+ <div class="ctit">💵 Entrée en caisse — Fiangonana</div>
+ <div class="note">Recette en espèces qui n'est pas un culte (régularisation, don, vente…). Elle entre dans la caisse Fiangonana du Grand Livre.</div>
+ <div class="g2">
+ <div class="ch"><label>📅 Date</label><input type="date" id="ec-date"></div>
+ <div class="ch"><label>💰 Montant (FCFA)</label><input type="number" data-montant id="ec-montant" min="0" placeholder="0" inputmode="numeric"></div>
+ </div>
+ <div class="ch"><label>📂 Rubrique budgétaire</label>
+ <select id="ec-rub">
+ <option value="">— Choisir —</option>
+ <option value="B1.1">B1.1 — Rakitra alahady "tsotra"</option>
+ <option value="B1.2">B1.2 — Rakitra alitara</option>
+ <option value="B2">B2 — Raki-pisaorana &amp; fanomezana ary fara-rakitra</option>
+ <option value="B3">B3 — Rakitra samihafa</option>
+ <option value="B4">B4 — Rakitra Herinandro Masina, Andro Fiakarana ary Krismasy</option>
+ <option value="B5">B5 — Hetsika farimbona</option>
+ <option value="B6">B6 — Rakitra 26 jona</option>
+ <option value="B7">B7 — Fanampiana manokana rakitra</option>
+ <option value="B8">B8 — Hetsika 6/30 · Centenaire EM-CI (divers)</option>
+ </select>
+ </div>
+ <div class="ch"><label>📝 Libellé</label><input type="text" id="ec-libelle" placeholder="Ex : Régularisation caisse août 2026"></div>
+ <div class="ch"><label>💬 Commentaire</label><input type="text" id="ec-comment" placeholder="Précision (origine, pièce…)"></div>
+ <button class="btn bv" id="ec-btn-save" onclick="enregistrerEntreeCaisse()">💵 Enregistrer l'entrée</button>
+ </div>
 
 
  <!-- Bordereau de versement SIB lu par photo (17/10/2026) -->
@@ -4278,7 +4305,7 @@ function urlSure(u){return esc(lienSur(u));}
 // Pris dans les listes du formulaire (dépenses Fiangonana, opérations bancaires) ; sinon le code tel quel.
 function libelleRubrique(code){
   if(!code) return '';
-  const sels=['vf-cat','ob-nature','k45-rubrique'];
+  const sels=['vf-cat','ob-nature','k45-rubrique','ec-rub'];
   for(let i=0;i<sels.length;i++){
     const sel=document.getElementById(sels[i]); if(!sel) continue;
     const o=Array.prototype.find.call(sel.options,function(x){return x.value===code;});
@@ -9870,6 +9897,33 @@ async function enregistrerOpBancaire(){
 function viderFormOp(type){
   const ids=type==='tr'?['tr-date','tr-montant','tr-page','tr-comment','tr-piece']:['ob-date','ob-montant','ob-comment','ob-nature'];
   ids.forEach(function(id){const el=document.getElementById(id);if(el)el.value='';});
+}
+
+// ── Entrée en espèces dans la caisse Fiangonana (recette hors culte) ──
+// Écrite dans le Grand Livre Fiangonana : es 'E', source 'caisse' (même modèle que les autres écritures).
+async function enregistrerEntreeCaisse(){
+  const db=window._db,fs=window._fs;
+  if(!db){alert('Firebase non connecté.');return;}
+  const date=document.getElementById('ec-date').value;
+  const montant=parseInt(document.getElementById('ec-montant').value)||0;
+  const rubrique=document.getElementById('ec-rub').value;
+  const libelle=document.getElementById('ec-libelle').value.trim();
+  const comment=document.getElementById('ec-comment').value.trim();
+  if(!date||!montant||!rubrique){alert('Date, montant et rubrique requis.');return;}
+  if(!libelle){alert('Saisis un libellé.');return;}
+  const userEmail=emailConnecte();
+  const userNom=(ROLES_CONFIG[userEmail]||{}).nom||userEmail;
+  const now=new Date().toISOString();
+  try{
+    await ecrireGroupe([{ref:nouvelleRef('grandlivre_fiang'),numero:true,data:{
+      date,montant,es:'E',source:'caisse',rubrique,libelle,comment,
+      entreeCaisse:true,createdBy:userEmail,createdByNom:userNom,createdAt:now,savedAt:now
+    }}]);
+    ['ec-date','ec-montant','ec-libelle','ec-comment'].forEach(function(id){document.getElementById(id).value='';});
+    document.getElementById('ec-rub').value='';
+    alert('✅ Entrée de caisse enregistrée !');
+    await chargerTout();
+  }catch(e){alert('Erreur : '+e.message);}
 }
 
 // ── Liste des opérations enregistrées (transferts + opérations bancaires directes) ──
