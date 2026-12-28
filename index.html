@@ -7308,9 +7308,27 @@ function msgEchecEnregistrement(e){
 }
 // Document source (rakitra, anjarako…) : on reprend l'existant pour cette date s'il y en a un
 // (anciens documents à identifiant aléatoire), sinon identifiant fixe = la date (audit L10).
+// Plusieurs documents peuvent porter la même date : on retient toujours le même (celui dont l'identifiant est la date,
+// sinon le plus récent), à la fois pour enregistrer et pour recharger.
+function trierDocsRakitra(docs,date){
+  return docs.slice().sort(function(a,b){
+    if(a.id===date) return -1;
+    if(b.id===date) return 1;
+    return String(b.data().savedAt||'').localeCompare(String(a.data().savedAt||''));
+  });
+}
+// Plusieurs documents peuvent porter la même date : on retient toujours le même (celui dont l'identifiant est la date,
+// sinon le plus récent), à la fois pour enregistrer et pour recharger.
+function trierDocsRakitra(docs,date){
+  return docs.slice().sort(function(a,b){
+    if(a.id===date) return -1;
+    if(b.id===date) return 1;
+    return String(b.data().savedAt||'').localeCompare(String(a.data().savedAt||''));
+  });
+}
 async function refParDate(collection,date){
   const snap=await _fs.getDocs(_fs.query(_fs.collection(_db,collection),_fs.where('date','==',date)));
-  const refs=snap.docs.map(function(ds){return ds.ref;});
+  const refs=(collection==='rakitra'?trierDocsRakitra(snap.docs,date):snap.docs).map(function(ds){return ds.ref;});
   return {ref:refs[0]||_fs.doc(_db,collection,date), existe:refs.length>0};
 }
 
@@ -7579,7 +7597,9 @@ async function chargerRakitraHist(){
   if(_db){
     try{
       const snap=await _fs.getDocs(_fs.collection(_db,'rakitra'));
-      snap.forEach(ds=>{if(ds.data().date===_dateSelectionnee)rak=ds.data();});
+      const trouves=[]; snap.forEach(ds=>{if(ds.data().date===_dateSelectionnee) trouves.push(ds);});
+      const choisi=trierDocsRakitra(trouves,_dateSelectionnee)[0];
+      if(choisi) rak=choisi.data();
     }catch(e){}
   }
   if(!rak) rak=load(SK_RAKITRA).find(h=>h.date===_dateSelectionnee);
