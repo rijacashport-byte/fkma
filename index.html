@@ -1674,11 +1674,6 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
  <input type="text" id="rak-lettrage" placeholder="Ex: A, B, C…"
  style="width:100%;border:1.5px solid var(--gris2);border-radius:7px;padding:9px 11px;font-size:14px;font-family:'Inter',sans-serif;text-transform:uppercase;">
  </div>
- <div class="champ" style="grid-column:1/-1">
- <label>👥 Isan'olona (total présents)</label>
- <input type="number" id="rak-pres" min="0" placeholder="0" inputmode="numeric"
- style="width:100%;border:1.5px solid var(--gris2);border-radius:7px;padding:9px 11px;font-size:14px;font-family:'Inter',sans-serif;">
- </div>
  </div>
  </div>
 
@@ -4784,7 +4779,6 @@ function snapRakitra(){
     date:document.getElementById('rak-date-input')?.value||'',lb,lp,tb,tp,totalRakitra:tb+tp,
     rpOn,lrpb,lrpp,rpb,rpp,totalRP:rpb+rpp,total:tb+tp+rpb+rpp,
     rakis,totalRaki,diacres,
-    presences:parseInt(document.getElementById('rak-pres')?.value)||0,
     page:document.getElementById('rak-page')?.value||'',
     lettrage:document.getElementById('rak-lettrage')?.value.toUpperCase()||'',
     tresNom:document.getElementById('tres-nom').value,
@@ -7608,6 +7602,34 @@ async function chargerRakitraHist(){
   if(document.getElementById('tres-nom')) setChoix('tres-nom',rak.tresNom||'');
   if(document.getElementById('tres-obs')) document.getElementById('tres-obs').value=rak.tresObs||'';
   if(document.getElementById('observations')) document.getElementById('observations').value=rak.obs||'';
+  // Offrandes raki-pisaorana, avec leur répartition
+  document.getElementById('raki-liste').innerHTML='';
+  (rak.rakis||[]).forEach(function(r){
+    ajouterRaki();
+    const id='raki_'+nRaki;
+    document.getElementById(id+'_m').value=r.montant||'';
+    document.getElementById(id+'_v').value=r.verset||'';
+    document.getElementById(id+'_lignes').innerHTML='';
+    (r.repartition||[]).forEach(function(rep){
+      ajouterLigneDest(id);
+      const lid=id+'_l'+nLigne;
+      const sel=document.getElementById(lid+'_dest');
+      if(DEST_DEFAUT.indexOf(rep.dest)>=0){ sel.value=rep.dest; }
+      else { sel.value='Autre'; onDestChange(lid); document.getElementById(lid+'_autre').value=rep.dest||''; }
+      document.getElementById(lid+'_m').value=rep.montant||'';
+    });
+    calculerRepartition(id);
+  });
+  // Raki-pandraisana (interrupteur + montants)
+  const rpT=document.getElementById('toggle-raki-pandraisana');
+  if(rpT){ rpT.checked=!!rak.rpOn; toggleRakiPandraisana(); }
+  if(rak.rpOn){
+    (rak.lrpb||[]).forEach(function(x){ const e=document.getElementById('rpb_'+x.v); if(e) e.value=x.q>0?x.q:''; });
+    (rak.lrpp||[]).forEach(function(x){ const e=document.getElementById('rpp_'+x.v); if(e) e.value=x.q>0?x.q:''; });
+  }
+  // Diacres
+  document.getElementById('diacres-grille').innerHTML='';
+  (rak.diacres||[]).forEach(function(n){ ajouterDiacre(n); });
   calculerRakitra();
   alert('✅ Rakitra du '+rak.date+' rechargé — modifie et enregistre.');
 }
