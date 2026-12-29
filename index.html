@@ -8874,6 +8874,7 @@ function htmlVersement(livre,e,vpr,peutVerser){
   if(!estRecetteAVerser(livre,e)) return '';
   const v=vpr[e._id];
   if(v) return '<div class="verse-ok">✅ Versé en banque le '+esc(fmtDateFr(v.date))+(v.piece?' · bordereau '+esc(v.piece):'')
+    +(Number(v.montant)<Number(e.montant)?' · dépôt partiel : '+fmt(v.montant)+' F sur '+fmt(e.montant)+' F':'')
     +(!v.piece&&peutVerser?' <button type="button" class="btn-verser" onclick="ouvrirBordereauDepuisGL()">✏️ Bordereau</button>':'')+'</div>';
   if(!peutVerser) return '<div class="verse-attente">⏳ Pas encore versé en banque</div>';
   const id=esc(e._id||'');
@@ -9387,7 +9388,7 @@ async function lireBordereauPhoto(input){
     verse:parseInt(lu.montant_verse,10)||0,
     net:parseInt(lu.montant_net,10)||parseInt(lu.montant_credite_phrase,10)||0,
     dateValeur:/^\d{4}-\d{2}-\d{2}$/.test(lu.date_valeur||'')?lu.date_valeur:'',
-    coches:null,mode:'',motif:'',livreNR:compte||'fiang',memoriser:!compte&&!!chiffresSeuls(lu.compte)};
+    coches:null,alloc:{},mode:'',motif:'',livreNR:compte||'fiang',memoriser:!compte&&!!chiffresSeuls(lu.compte)};
   renderBordereau();
 }
 
@@ -9408,7 +9409,19 @@ function bvChamp(nom,val){
 }
 function bvCocher(cle,oui){
   if(!BV||!BV.coches) return;
-  if(oui) BV.coches.add(cle); else BV.coches.delete(cle);
+  if(oui) BV.coches.add(cle); else { BV.coches.delete(cle); if(BV.alloc) delete BV.alloc[cle]; }
+  renderBordereau();
+}
+// Part versée d'une recette : tout le montant, sauf dépôt partiel (une dépense a été payée sur la recette)
+function bvMontantVerse(x){
+  return (BV.alloc&&BV.alloc[x.cle]!=null)?Math.min(Number(BV.alloc[x.cle])||0,x.montant):x.montant;
+}
+function bvAlloc(cle,val){
+  if(!BV||!BV.coches) return;
+  const x=bvRecettesNonVersees().find(function(r){return r.cle===cle;}); if(!x) return;
+  const v=parseInt(String(val).replace(/\D/g,''),10)||0;
+  BV.alloc=BV.alloc||{};
+  BV.alloc[cle]=Math.min(v,x.montant);
   renderBordereau();
 }
 
@@ -9644,20 +9657,38 @@ function htmlRapprochement(timbre){
   if(!BV.coches){
     const comb=bvCombinaison(recettes,BV.verse);
     BV.coches=new Set(comb?comb.map(function(x){return x.cle;}):[]);
+    BV.alloc={};
     BV.trouveAuto=!!comb;
+    BV.partielAuto=false;
+    if(!comb){
+      // Pas de combinaison exacte : dépôt partiel probable. On prend les recettes les plus récentes
+      // jusqu'à couvrir le montant ; la dernière peut n'être versée qu'en partie.
+      const coches=new Set(), alloc={}; let reste=BV.verse;
+      for(const x of recettes){
+        if(reste<=0) break;
+        coches.add(x.cle);
+        if(x.montant>reste){ alloc[x.cle]=reste; reste=0; } else reste-=x.montant;
+      }
+      if(reste===0&&coches.size){ BV.coches=coches; BV.alloc=alloc; BV.partielAuto=Object.keys(alloc).length>0; }
+    }
   }
   if(!recettes.length){
     h+='<div class="bv-attention">Aucune recette non versée dans '+esc(BV_NOMS_COMPTES[BV.compte])+' jusqu\'au '+esc(fmtDateFr(BV.date))+'.</div>';
   } else {
-    h+=BV.trouveAuto?'<div class="bv-info">✅ Recettes trouvées dont la somme fait exactement '+fmt(BV.verse)+' F : elles sont cochées. Vérifie.</div>'
-      :'<div class="bv-attention">Aucune combinaison de recettes non versées ne fait exactement '+fmt(BV.verse)+' F. Coche à la main celles qui ont été versées.</div>';
-    recettes.forEach(function(x){
+    if(BV.trouveAuto) h+='<div class="bv-info">✅ Recettes trouvées dont la somme fait exactement '+fmt(BV.verse)+' F : elles sont cochées. Vérifie.</div>';
+    else if(BV.partielAuto) h+='<div class="bv-attention">Aucune combinaison exacte. Proposition : dépôt partiel de la recette la plus récente, avec la part versée indiquée ci-dessous (la différence = une dépense payée sur la caisse ?). Vérifie.</div>';
+    else h+='<div class="bv-attention">Aucune combinaison de recettes non versées ne fait exactement '+fmt(BV.verse)+' F. Coche les recettes concernées et, si une dépense a été payée sur une recette, indique la part versée.</div>';
+    recettes.forEach(function(x,i){
       const lib=(x.livre==='k45'?'📙 K45 · ':x.livre==='anj'?'':'📗 ')+(x.e.libelle||libelleRubrique(x.e.rubrique)||'Recette');
-      h+='<label class="bv-ligne"><input type="checkbox" '+(BV.coches.has(x.cle)?'checked':'')+' onchange="bvCocher('+jsArg(x.cle)+',this.checked)">'
-        +esc(fmtDateFr(x.e.date))+' · '+esc(lib)+'<span class="m">'+fmt(x.montant)+' F</span></label>';
+      const coche=BV.coches.has(x.cle), part=bvMontantVerse(x);
+      h+='<div class="bv-ligne" style="flex-wrap:wrap"><label style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer"><input type="checkbox" '+(coche?'checked':'')+' onchange="bvCocher('+jsArg(x.cle)+',this.checked)">'
+        +esc(fmtDateFr(x.e.date))+' · '+esc(lib)+'</label><span class="m">'+fmt(x.montant)+' F</span>'
+        +(coche?'<div style="width:100%;display:flex;align-items:center;gap:6px;padding-left:24px;font-size:12.5px">Versé de cette recette : <input type="text" inputmode="numeric" id="bv-alloc-'+i+'" value="'+part+'" style="width:110px;text-align:right" onchange="bvAlloc('+jsArg(x.cle)+',this.value)"> F'
+          +(part<x.montant?' <span style="color:var(--rouge)">(reste '+fmt(x.montant-part)+' F non versé)</span>':'')+'</div>':'')
+        +'</div>';
     });
   }
-  const somme=recettes.filter(function(x){return BV.coches.has(x.cle);}).reduce(function(s,x){return s+x.montant;},0);
+  const somme=recettes.filter(function(x){return BV.coches.has(x.cle);}).reduce(function(s,x){return s+bvMontantVerse(x);},0);
   const ecart=BV.verse-somme;
   h+='<div class="bv-total"><span>Cochées : '+fmt(somme)+' F</span><span style="color:'+(ecart===0?'var(--vert)':'var(--rouge)')+'">'+(ecart===0?'✅ Égal au versement':'Écart : '+(ecart>0?'+':'')+fmt(ecart)+' F')+'</span></div>';
   if(ecart===0&&somme>0){
@@ -9671,7 +9702,7 @@ function htmlRapprochement(timbre){
     +'• une recette de cette période n\'est pas encore saisie (Rakitra, Anjarako, Raki-pandraisana) : saisis-la puis reprends le bordereau ;<br>'
     +(proches.length?'• montant proche : '+proches.map(function(x){return fmtDateFr(x.e.date)+' ('+fmt(x.montant)+' F)';}).join(', ')+' — erreur de comptage ou de saisie ?<br>':'')
     +'• le dépôt couvre plusieurs dimanches, dont un déjà versé ou un mal saisi ;<br>'
-    +'• dépôt partiel d\'une recette : à faire dans Opérations → Transfert.</div>';
+    +'• dépôt partiel (une dépense a été payée sur la caisse avant le dépôt) : coche la recette et indique ci-dessus la part versée.</div>';
   // Versement non rattaché
   if(BV.mode!=='nonrattache'){
     h+='<div class="bv-actions"><button type="button" class="btn btn-gris" onclick="BV.mode=\'nonrattache\';renderBordereau()">⚠️ Enregistrer comme versement non rattaché…</button></div>';
@@ -9719,13 +9750,14 @@ async function enregistrerBordereau(mode){
   } else if(mode==='recettes'){
     const recettes=bvRecettesNonVersees().filter(function(x){return BV.coches.has(x.cle);});
     recettes.forEach(function(x,i){
-      const lib=(x.e.libelle||'Recette')+' du '+fmtDateFr(x.e.date);
-      const base=Object.assign({},commun,{date:BV.date,page:'',montant:x.montant,comment:lib,transfert:true,opId:opBase+i,
+      const m=bvMontantVerse(x), partiel=m<x.montant;
+      const lib=(x.e.libelle||'Recette')+' du '+fmtDateFr(x.e.date)+(partiel?' (dépôt partiel : '+fmt(m)+' F sur '+fmt(x.montant)+' F)':'');
+      const base=Object.assign({},commun,{date:BV.date,page:'',montant:m,comment:lib,transfert:true,opId:opBase+i,
         recetteDate:x.e.date,recetteRubrique:x.e.rubrique});
       ops.push({ref:nouvelleRef('grandlivre_'+x.livre),numero:true,data:Object.assign({},base,{es:'S',source:'caisse',libelle:'Versement banque',rubrique:'VB'})});
       ops.push({ref:nouvelleRef('grandlivre_'+x.livre),numero:true,data:Object.assign({},base,{es:'E',source:'banque',libelle:'Versement depuis caisse',rubrique:'VB'})});
     });
-    resume=recettes.map(function(x){return '• '+(x.e.libelle||'Recette')+' du '+fmtDateFr(x.e.date)+' : '+fmt(x.montant)+' F';}).join('\n');
+    resume=recettes.map(function(x){const m=bvMontantVerse(x);return '• '+(x.e.libelle||'Recette')+' du '+fmtDateFr(x.e.date)+' : '+fmt(m)+' F'+(m<x.montant?' (sur '+fmt(x.montant)+' F, dépôt partiel)':'');}).join('\n');
   } else {
     const motif=(BV.motif||'').trim();
     if(!motif){ alert('Le motif est obligatoire pour un versement non rattaché.'); document.getElementById('bv-motif')?.focus(); return; }
