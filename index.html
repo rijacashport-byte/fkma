@@ -3368,9 +3368,11 @@ function fandValeurTexte(c){
   if(c.type==='lecture') return c.valeurs.map(fandTexteLecture).filter(Boolean).join(' ; ');
   return c.valeur||'';
 }
-function fandTexteProg(id, prog){
+function fandTexteProg(id, prog, date){
   const m=fandModeleObj(id);
-  const L=[m?m.nom:'Culte',''];
+  const L=[m?m.nom:'Culte'];
+  if(/^\d{4}-\d{2}-\d{2}$/.test(String(date||''))) L.push('Date : '+fandDateFr(date));
+  L.push('');
   prog.forEach(function(p,pi){
     L.push((pi+1)+'. '+(p.titre||'…'));
     p.champs.forEach(function(c){ L.push('    '+c.libelle+' : '+(fandValeurTexte(c)||'…')); });
@@ -3380,7 +3382,7 @@ function fandTexteProg(id, prog){
 }
 function fandTexteCourant(){
   const id=fandModeleChoisi();
-  if(id && FAND_PROG) return fandTexteProg(id, FAND_PROG);
+  if(id && FAND_PROG) return fandTexteProg(id, FAND_PROG, document.getElementById('fand-date').value);
   return document.getElementById('fand-texte').value.trim();
 }
 function fandAfficherModele(id, prog){
@@ -3597,7 +3599,9 @@ function fandExporter(){
   const date=document.getElementById('fand-date').value;
   const texte=fandTexteCourant();
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!texte){ fandMsg('Choisis une date et un texte avant d\'exporter.',true); return; }
-  const blob=new Blob([texte+'\n'],{type:'text/plain;charset=utf-8'});
+  // Texte libre : la date n'est pas dans le texte collé, on l'ajoute en tête du fichier.
+  const contenu=(fandModeleChoisi()&&FAND_PROG)?texte:('Date : '+fandDateFr(date)+'\n\n'+texte);
+  const blob=new Blob([contenu+'\n'],{type:'text/plain;charset=utf-8'});
   const a=document.createElement('a');
   a.href=URL.createObjectURL(blob); a.download='Fandaharana_'+date+'.txt';
   document.body.appendChild(a); a.click();
