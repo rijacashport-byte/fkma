@@ -1623,6 +1623,7 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
  <button class="main-tab" id="mnav-k45" onclick="showMain('k45',this)"><span class="mt-ico">📖</span><br>Journal</button>
  <button class="main-tab" id="mnav-gl" onclick="showMain('gl',this)"><span class="mt-ico">📒</span><br>Grand Livre</button>
  <button class="main-tab" id="mnav-services" onclick="showMain('services',this)"><span class="mt-ico">🤝</span><br>Diacres</button>
+ <button class="main-tab" id="mnav-fand" onclick="showMain('fand',this)" style="display:none"><span class="mt-ico">📜</span><br>Cultes</button>
 </div>
 
 <div id="app-content">
@@ -2922,6 +2923,24 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
 
 </div>
 
+<div id="section-fand" style="display:none">
+ <div class="card">
+  <h3 style="margin:0 0 4px;color:var(--bleu);">📜 Cultes</h3>
+  <p style="font-size:12px;color:#666;margin:0 0 10px;">Le programme d'un culte, un par date. Il est exporté en fichier .txt pour l'application de dépliant.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
+    <label style="font-size:12px;">Date du culte<br><input type="date" id="fand-date" style="padding:6px;border:1px solid #ccc;border-radius:6px;"></label>
+    <button class="btn btn-or" id="fand-btn-nouveau" style="width:auto;" onclick="fandNouveau()">➕ Nouveau</button>
+  </div>
+  <textarea id="fand-texte" rows="18" placeholder="Coller ici le fandaharana envoyé par le pasteur" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:13px;padding:8px;border:1px solid #ccc;border-radius:8px;"></textarea>
+  <div id="fand-msg" style="font-size:12px;margin:8px 0;min-height:16px;"></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <button class="btn btn-bleu" id="fand-btn-enreg" style="width:auto;" onclick="fandEnregistrer()">💾 Enregistrer</button>
+    <button class="btn btn-vert" style="width:auto;" onclick="fandExporter()">📄 Exporter (.txt)</button>
+    <button class="btn btn-rouge" id="fand-btn-suppr" style="width:auto;display:none;" onclick="fandSupprimer()">🗑 Supprimer</button>
+  </div>
+ </div>
+ <div class="card"><h4 style="margin:0 0 8px;">Fandaharana enregistrés</h4><div id="fand-liste"></div></div>
+</div>
 <div id="section-services" style="display:none">
  <div id="section-services-inner">
  <div class="topbar">
@@ -3091,7 +3110,7 @@ function initAuth(){
 // saisie et les boutons qui écrivent sont masqués (CSS body.lecture-seule) et les champs sont grisés.
 // La vraie garantie reste côté serveur : les règles Firestore refusent toute écriture au rôle contrôleur.
 const LECTURE_AUTORISEE='.filtre-barre *, #dy-rech, .dy-rech, #hist-select-date, #ops-filtre-livre, #ops-filtre-type, '
-  +'#rb-fichier, #rp-livre, #rp-date, #rp-solde-reel, #suivi-mois, [id^="sd-"], #ctl-modal *';
+  +'#rb-fichier, #rp-livre, #rp-date, #rp-solde-reel, #suivi-mois, [id^="sd-"], #ctl-modal *, #section-fand input, #section-fand textarea';
 function griserChamps(racine){
   racine.querySelectorAll('input,select,textarea').forEach(function(el){
     if(el.matches(LECTURE_AUTORISEE)||el.disabled) return;
@@ -3121,7 +3140,13 @@ function appliquerLectureSeule(on){
 }
 
 function appliquerRole(role){
-  appliquerLectureSeule(role==='controleur');
+  // Pasteur : lecture seule comme le contrôleur (sauf ses fandaharana, zone exemptée)
+  appliquerLectureSeule(role==='controleur'||role==='pasteur');
+  // Onglet Fandaharana : Pasteur et secrétaire (écriture), diacres (lecture)
+  const peutFand=['pasteur','secretaire','diacre'].includes(role);
+  const tabFand=document.getElementById('mnav-fand');
+  if(tabFand) tabFand.style.display=peutFand?'':'none';
+  if(!peutFand){ const sf=document.getElementById('section-fand'); if(sf) sf.style.display='none'; }
   const tabGest = document.getElementById('mnav-gest');
   const tabK45  = document.getElementById('mnav-k45');
   const tabGL   = document.getElementById('mnav-gl');
@@ -3199,7 +3224,7 @@ function appliquerRole(role){
     return;
   }
 
-  if(role==='secretaire'||role==='diacre'||role==='tresoriere'||role==='controleur'){
+  if(role==='secretaire'||role==='diacre'||role==='tresoriere'||role==='controleur'||role==='pasteur'){
     // Rija, PL, Ando — tout sauf diacre_journal. Contrôleurs (Mahefa, Tantely) : mêmes écrans que la
     // trésorière, en lecture seule (appliquerLectureSeule ; les règles Firestore refusent toute écriture).
     if(tabGest) tabGest.style.display='';
@@ -3208,7 +3233,7 @@ function appliquerRole(role){
     if(tabOps)  tabOps.style.display=''; // Opérations visibles
     if(tabRappro) tabRappro.style.display='';
     showMain('gest', tabGest);
-    if(window._db){ chargerDepenses(); chargerAnjarako(); chargerRakitra(); chargerCultes(); chargerTout(); chargerMembresAnj(); }
+    if(window._db){ chargerDepenses(); chargerAnjarako(); chargerRakitra(); chargerCultes(); chargerTout(); if(role!=='pasteur') chargerMembresAnj(); }
     return;
   }
 
@@ -3247,15 +3272,114 @@ document.addEventListener('DOMContentLoaded', function(){
 });
 
 // ── NAVIGATION PRINCIPALE ─────────────────────────────────────
+// ── FANDAHARANA (ajouté le 31/12/2026) ────────────────────────
+// Le Pasteur écrit ses fandaharana ; le secrétaire aussi (secours) ; les diacres les lisent seulement.
+// Un document par date (ID = AAAA-MM-JJ). Les règles Firestore vérifient les mêmes droits.
+let FAND_LISTE=[];
+let FAND_OUVERT='';
+function fandPeutEcrire(){ return ['pasteur','secretaire'].includes(roleConnecte()); }
+function fandPeutVoir(){ return ['pasteur','secretaire','diacre'].includes(roleConnecte()); }
+function fandDateFr(iso){ const p=String(iso||'').split('-'); return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:String(iso||''); }
+function fandEsc(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function fandMsg(t,err){ const el=document.getElementById('fand-msg'); if(!el) return; el.textContent=t||''; el.style.color=err?'#c0392b':'#1e7e34'; }
+function fandAppliquerDroits(){
+  const ecrit=fandPeutEcrire();
+  const t=document.getElementById('fand-texte'); if(t) t.readOnly=!ecrit;
+  const d=document.getElementById('fand-date'); if(d) d.disabled=!ecrit;
+  const b=document.getElementById('fand-btn-enreg'); if(b) b.style.display=ecrit?'':'none';
+  const n=document.getElementById('fand-btn-nouveau'); if(n) n.style.display=ecrit?'':'none';
+  const s=document.getElementById('fand-btn-suppr'); if(s) s.style.display=(roleConnecte()==='secretaire'&&FAND_OUVERT)?'':'none';
+}
+function fandRenderListe(){
+  const el=document.getElementById('fand-liste'); if(!el) return;
+  if(!FAND_LISTE.length){ el.innerHTML='<p style="font-size:12px;color:#666;margin:0;">Aucun fandaharana enregistré pour le moment.</p>'; return; }
+  el.innerHTML=FAND_LISTE.map(function(f){
+    const apercu=String(f.texte||'').split('\n').find(function(l){ return l.trim(); })||'';
+    const actif=f.id===FAND_OUVERT;
+    return '<div onclick="fandOuvrir(\''+f.id+'\')" style="padding:8px 10px;border-radius:8px;cursor:pointer;margin-bottom:6px;border:1px solid '+(actif?'var(--bleu)':'#e0e0e0')+';background:'+(actif?'#eef3fb':'#fff')+';">'
+      +'<b>'+fandDateFr(f.id)+'</b> <span style="font-size:11px;color:#888;">'+fandEsc(apercu.trim().slice(0,60))+'</span></div>';
+  }).join('');
+}
+function fandOuvrir(date){
+  FAND_OUVERT=date;
+  const f=FAND_LISTE.find(function(x){ return x.id===date; })||{};
+  document.getElementById('fand-date').value=date;
+  document.getElementById('fand-texte').value=f.texte||'';
+  fandRenderListe(); fandAppliquerDroits(); fandMsg('');
+}
+function fandNouveau(){
+  FAND_OUVERT='';
+  document.getElementById('fand-date').value='';
+  document.getElementById('fand-texte').value='';
+  fandRenderListe(); fandAppliquerDroits();
+  fandMsg('Nouveau fandaharana : choisis la date, puis colle le texte.');
+}
+async function chargerFand(){
+  if(!fandPeutVoir()) return;
+  const fs=window._fs, db=window._db;
+  if(!fs||!db){ fandMsg("Firebase n'est pas encore connecté.",true); return; }
+  try{
+    const snap=await fs.getDocs(fs.collection(db,'fandaharana'));
+    FAND_LISTE=snap.docs.map(function(d){ return Object.assign({id:d.id},d.data()); })
+                       .sort(function(a,b){ return b.id.localeCompare(a.id); });
+    if(!FAND_OUVERT && FAND_LISTE.length){ fandOuvrir(FAND_LISTE[0].id); return; }
+    fandRenderListe(); fandAppliquerDroits();
+  }catch(e){ fandMsg('Impossible de charger les fandaharana : '+e.message,true); }
+}
+async function fandEnregistrer(){
+  if(!fandPeutEcrire()) return;
+  const date=document.getElementById('fand-date').value;
+  const texte=document.getElementById('fand-texte').value.trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){ fandMsg('Choisis la date du culte.',true); return; }
+  if(!texte){ fandMsg('Le texte du fandaharana est vide.',true); return; }
+  const fs=window._fs, db=window._db;
+  if(!fs||!db){ fandMsg("Firebase n'est pas connecté : rien n'a été enregistré.",true); return; }
+  const email=((window._auth&&window._auth.currentUser&&window._auth.currentUser.email)||'').toLowerCase();
+  try{
+    const ref=fs.doc(db,'fandaharana',date);
+    const ex=await fs.getDoc(ref);
+    const createdBy=(ex.exists()&&ex.data().createdBy)?ex.data().createdBy:email;
+    await fs.setDoc(ref,{date:date,texte:texte,createdBy:createdBy,majPar:email,majLe:new Date().toISOString()});
+    FAND_OUVERT=date;
+    await chargerFand();
+    fandMsg('✅ Fandaharana du '+fandDateFr(date)+' enregistré.');
+  }catch(e){ fandMsg('Enregistrement refusé : '+e.message,true); }
+}
+function fandExporter(){
+  const date=document.getElementById('fand-date').value;
+  const texte=document.getElementById('fand-texte').value.trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!texte){ fandMsg('Choisis une date et un texte avant d\'exporter.',true); return; }
+  const blob=new Blob([texte+'\n'],{type:'text/plain;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download='Fandaharana_'+date+'.txt';
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },1000);
+  const enregistre=(FAND_LISTE.find(function(f){ return f.id===date; })||{}).texte;
+  fandMsg('📄 Fichier téléchargé : Fandaharana_'+date+'.txt'+(enregistre===texte?'':' (texte modifié : pense à enregistrer)'));
+}
+async function fandSupprimer(){
+  if(roleConnecte()!=='secretaire'||!FAND_OUVERT) return;
+  if(!confirm('Supprimer définitivement le fandaharana du '+fandDateFr(FAND_OUVERT)+' ? Ce n\'est pas réversible.')) return;
+  try{
+    await window._fs.deleteDoc(window._fs.doc(window._db,'fandaharana',FAND_OUVERT));
+    FAND_OUVERT='';
+    document.getElementById('fand-date').value='';
+    document.getElementById('fand-texte').value='';
+    await chargerFand();
+    fandMsg('Fandaharana supprimé.');
+  }catch(e){ fandMsg('Suppression refusée : '+e.message,true); }
+}
+
 function showMain(section, btn){
   document.querySelectorAll('.main-tab').forEach(b=>b.classList.remove('actif'));
   if(btn) btn.classList.add('actif');
-  ['gest','k45','gl','services'].forEach(s=>{
+  ['gest','k45','gl','services','fand'].forEach(s=>{
     const el=document.getElementById('section-'+s);
     if(el) el.style.display=s===section?'':'none';
   });
   if(section==='gl') chargerTout();
   if(section==='services') sdChargerDonnees();
+  if(section==='fand') chargerFand();
 }
 
 // ── NAVIGATION SOUS-ONGLETS GESTION ──────────────────────────
@@ -4329,7 +4453,7 @@ function lireCache(cle,defaut){
 }
 function ecrireCache(cle,val){ try{ localStorage.setItem(cle,JSON.stringify(val)); }catch(e){} }
 const ROLE_LABELS={secretaire:'Secrétaire Comptable',tresoriere:'Trésorière',diacre:'Diacre',
-  diacre_journal:'Diacre — Journal K45',vomieran:"Vomieran'ny Vola",controleur:'Contrôleur (lecture seule)'};
+  diacre_journal:'Diacre — Journal K45',vomieran:"Vomieran'ny Vola",controleur:'Contrôleur (lecture seule)',pasteur:'Pasteur (lecture seule + fandaharana)'};
 function cfgUtilisateur(email,role){
   const c=ROLES_CONFIG[email]||{};
   const r=role||c.role||'inconnu';
