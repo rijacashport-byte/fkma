@@ -2928,14 +2928,15 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
   <h3 style="margin:0 0 4px;color:var(--bleu);">📜 Cultes</h3>
   <p style="font-size:12px;color:#666;margin:0 0 10px;">Le programme d'un culte, un par date. Il est exporté en fichier .txt pour l'application de dépliant.</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
-    <label style="font-size:12px;">Date du culte<br><input type="date" id="fand-date" style="padding:6px;border:1px solid #ccc;border-radius:6px;"></label>
+    <label style="font-size:12px;">Date du culte<br><input type="date" id="fand-date" onchange="fandDateChangee()" style="padding:6px;border:1px solid #ccc;border-radius:6px;"></label>
     <button class="btn btn-or" id="fand-btn-nouveau" style="width:auto;" onclick="fandNouveau()">➕ Nouveau</button>
   </div>
-  <textarea id="fand-texte" rows="18" placeholder="Coller ici le fandaharana envoyé par le pasteur" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:13px;padding:8px;border:1px solid #ccc;border-radius:8px;"></textarea>
+  <div style="margin-bottom:8px;"><label style="font-size:12px;">Modèle de liturgie<br><select id="fand-modele" onchange="fandAfficherModele(this.value)" style="padding:6px;border:1px solid #ccc;border-radius:6px;min-width:260px;"><option value="">— Texte libre (coller) —</option></select></label></div><div id="fand-forme"></div><div id="fand-texte-bloc"><textarea id="fand-texte" rows="18" placeholder="Coller ici le fandaharana envoyé par le pasteur" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:13px;padding:8px;border:1px solid #ccc;border-radius:8px;"></textarea></div>
   <div id="fand-msg" style="font-size:12px;margin:8px 0;min-height:16px;"></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;">
     <button class="btn btn-bleu" id="fand-btn-enreg" style="width:auto;" onclick="fandEnregistrer()">💾 Enregistrer</button>
     <button class="btn btn-vert" style="width:auto;" onclick="fandExporter()">📄 Exporter (.txt)</button>
+    <button class="btn btn-or" style="width:auto;" onclick="fandImprimer()">🖨 Imprimer la fiche</button>
     <button class="btn btn-rouge" id="fand-btn-suppr" style="width:auto;display:none;" onclick="fandSupprimer()">🗑 Supprimer</button>
   </div>
  </div>
@@ -3110,7 +3111,7 @@ function initAuth(){
 // saisie et les boutons qui écrivent sont masqués (CSS body.lecture-seule) et les champs sont grisés.
 // La vraie garantie reste côté serveur : les règles Firestore refusent toute écriture au rôle contrôleur.
 const LECTURE_AUTORISEE='.filtre-barre *, #dy-rech, .dy-rech, #hist-select-date, #ops-filtre-livre, #ops-filtre-type, '
-  +'#rb-fichier, #rp-livre, #rp-date, #rp-solde-reel, #suivi-mois, [id^="sd-"], #ctl-modal *, #section-fand input, #section-fand textarea';
+  +'#rb-fichier, #rp-livre, #rp-date, #rp-solde-reel, #suivi-mois, [id^="sd-"], #ctl-modal *, #section-fand input, #section-fand textarea, #section-fand select';
 function griserChamps(racine){
   racine.querySelectorAll('input,select,textarea').forEach(function(el){
     if(el.matches(LECTURE_AUTORISEE)||el.disabled) return;
@@ -3272,50 +3273,291 @@ document.addEventListener('DOMContentLoaded', function(){
 });
 
 // ── NAVIGATION PRINCIPALE ─────────────────────────────────────
-// ── FANDAHARANA (ajouté le 31/12/2026) ────────────────────────
-// Le Pasteur écrit ses fandaharana ; le secrétaire aussi (secours) ; les diacres les lisent seulement.
+// ── CULTES / FANDAHARANA ───────────────────────────────────────
+// Deux façons de préparer un culte : texte libre (coller) ou un modèle de liturgie.
+// Le modèle est un point de départ : on peut ajouter, retirer ou déplacer des points et des champs.
+// Cantiques : numéro et titre seulement, aucune parole. « Autre chant » permet un chant hors livre.
 // Un document par date (ID = AAAA-MM-JJ). Les règles Firestore vérifient les mêmes droits.
+const MODELES_LITURGIE = [{"id": "endriny_voalohany", "nom": "Litorjia amin'ny endriny voalohany", "remarques": "Structure avec les champs à remplir. Types : lecture = teny (passage biblique, souvent un Salamo mais pas toujours) ; cantique = hira (numéro et strophes) ; texte = libellé libre ; nom = personne ; choix = une seule option à retenir pour le dimanche. Les étapes sans champ restent dans l'ordre comme simples titres.", "etapes": [{"n": 1, "titre": "Fiarahabana apostolika"}, {"n": 2, "titre": "Fiderana an'Andriamanitra", "champs": [{"type": "lecture", "libelle": "Teny Fiderana", "indice": "souvent un Salamo"}, {"type": "cantique", "libelle": "Hira Fiderana"}]}, {"n": 3, "titre": "Sitrapon'Andriamanitra", "champs": [{"type": "lecture", "libelle": "Teny Sitrapon'Andriamanitra"}, {"type": "cantique", "libelle": "Hira Sitrapon'Andriamanitra"}]}, {"n": 4, "titre": "Vavaka fifonana", "champs": [{"type": "cantique", "libelle": "Hira fifonana"}]}, {"n": 5, "titre": "Famelan-keloka", "champs": [{"type": "lecture", "libelle": "Teny Famelan-keloka"}, {"type": "cantique", "libelle": "Hira Famelan-keloka"}]}, {"n": 6, "titre": "Fanekem-pinoana", "champs": [{"type": "choix", "libelle": "Fanekem-pinoana", "options": ["Fanekem-pinoana 1", "Fanekem-pinoana 2", "Fanekem-pinoana 3", "Fanekem-pinoana 4"], "defaut": "Fanekem-pinoana 1", "indice": "choisi au moment de la préparation, parmi les 4 formes, comme les cantiques et les teny"}]}, {"n": 7, "titre": "Asan'ny Fiangonana", "champs": [{"type": "texte", "libelle": "Raharaham-piangonana"}]}, {"n": 8, "titre": "Rakitra", "champs": [{"type": "cantique", "libelle": "Hira Rakitra"}]}, {"n": 9, "titre": "Fankalazana ny Soratra masina", "champs": [{"type": "cantique", "libelle": "Hira mialoha ny vavaka fitsilovana"}, {"type": "lecture", "libelle": "Soratra masina", "perikopa": true}, {"type": "cantique", "libelle": "Hira mialoha ny toriteny"}, {"type": "nom", "libelle": "Toriteny (prédicateur et titre)"}]}, {"n": 10, "titre": "Vavaka setrin'ny toriteny sy fangatahana + vavaka nampianarin'ny Tompo"}, {"n": 11, "titre": "Asa vavolombelona"}, {"n": 12, "titre": "Famaranana", "champs": [{"type": "cantique", "libelle": "Hira Famaranana"}]}, {"n": 13, "titre": "Vavaka mangina"}], "fin": "Ho an'Andriamanitra irery ny voninahitra ! Amin'ny anaran'ny Ray sy ny Zanaka ary ny Fanahy Masina ! Amena"}];
+const CANTIQUES_TITRES = [["Hira", "1", "Andriananahary masina indrindra!"], ["Hira", "2", "Misaora an'i Zanahary"], ["Hira", "3", "Isaorana anie Andriamanitsika"], ["Hira", "4", "Mamy ny fitianao"], ["Hira", "5", "Jehovah, Ray an-danitra"], ["Hira", "6", "Avia, miondreha"], ["Hira", "7", "Misaora an'Andriamanitra"], ["Hira", "8", "Dera, laza, hery, haja"], ["Hira", "9", "Ry Tompo Zanaharinay!"], ["Hira", "10", "Ry Tomponay Tsitoha ô!"], ["Hira", "11", "Endrey ny voninahitrao"], ["Hira", "12", "Jehovah ô, derainay Hianao!"], ["Hira", "13", "Misaora ny Mpahary"], ["Hira", "14", "O ry tany rehetra, avia izao"], ["Hira", "15", "Avia hankalaza"], ["Hira", "16", "Avia, ry vazantany ô!"], ["Hira", "17", "Haja sy voninahitra"], ["Hira", "18", "Ny feonay rehetra izao"], ["Hira", "19", "Misaotra Anao zahay izao"], ["Hira", "20", "Tsaroanay tokoa izao"], ["Hira", "21", "Derao Andriamanitra"], ["Hira", "22", "Ry Rainay Izay namorona"], ["Hira", "23", "Tsy misy zava-mahasoa"], ["Hira", "24", "Ny lanitra ao ambony ao"], ["Hira", "25", "Andriamanitra hendry"], ["Hira", "26", "Jehovah tsy mba manadino"], ["Hira", "27", "Fitiavana tokoa"], ["Hira", "28", "Zanahary tsy mba tia"], ["Hira", "29", "Ry foko, mitsangàna izao"], ["Hira", "30", "Paradisako, ry Jeso"], ["Hira", "31", "Misaotra Anao, izahay ry Ray"], ["Hira", "32", "Misaotra Anao Izahay"], ["Hira", "33", "Tompo ô, tsy takatray"], ["Hira", "34", "Tompo ô, Tsitoha"], ["Hira", "35", "Isaoranay, ry Ray"], ["Hira", "36", "Moa ho haiko tantaraina ny hasoavanao ?"], ["Hira", "37", "Mihainoa ry Ziona, ô!"], ["Hira", "38", "He, hosana!"], ["Hira", "39", "Faingàna, ry Mpanjaka!"], ["Hira", "40", "Tonga ny fahazavan'i Ziona"], ["Hira", "41", "Indro Jeso mandondòna eo ambaravaram-po"], ["Hira", "42", "Vohay ny varavaram-po"], ["Hira", "43", "Manenoa, ry farara"], ["Hira", "44", "Indro Jeso, mba vohay"], ["Hira", "45", "He, tonga ho antsika ny Tompo mora fo"], ["Hira", "46", "O! ry Mpanefa ny toky rehetra"], ["Hira", "47", "Ry Ziona, mihainoa"], ["Hira", "48", "Hevero ry mpanota ô ny andro fitsarana"], ["Hira", "49", "Mba jereo ny Tompontsika avy ao an-danitra"], ["Hira", "50", "Mifohaza ry matory fa re ny feon'ny Mpamory"], ["Hira", "51", "Raha tonga anio ny Tompo"], ["Hira", "52", "Efa akaiky Jeso Tompo"], ["Hira", "53", "Miposaka ny vonjy"], ["Hira", "54", "Jeso Mpamonjy, Ilay Tompon'ny aina"], ["Hira", "55", "Ny andron'ny fahasoavana"], ["Hira", "56", "Manatona Anao izao"], ["Hira", "57", "Izao Noely mamy izao"], ["Hira", "58", "Alina masina"], ["Hira", "59", "O, mihobia fa teraka"], ["Hira", "60", "He, faly ny fanahiko"], ["Hira", "61", "Tany Betlehema fahiny"], ["Hira", "62", "He, teraka any Betlehema"], ["Hira", "63", "Tany finaritra"], ["Hira", "64", "Injany, hiran-danitra"], ["Hira", "65", "Ry Betlehema kely ô!"], ["Hira", "66", "Ry olona ô, avia!"], ["Hira", "67", "Avia, ry mino!"], ["Hira", "68", "Re tokoa ny feon'anjely"], ["Hira", "69", "Zaza Masina sy soa"], ["Hira", "70", "Iza moa io Zazakely"], ["Hira", "71", "Mihainoa, mihainoa"], ["Hira", "72", "Teraka Jesosy Tomponay"], ["Hira", "73", "Indro Zazakely zanak'i Maria"], ["Hira", "74", "Tany Betlehema fahiny"], ["Hira", "75", "Andro malaza sady soa tokoa"], ["Hira", "76", "Miderà anio, ry mino"], ["Hira", "77", "Tonga indray re ny Noely"], ["Hira", "78", "Be ny voninahitrao Jeso Kristy Tompo"], ["Hira", "79", "Sambasamba Zanahary"], ["Hira", "80", "He ny hoby ao an-danitra"], ["Hira", "81", "Tao an-tsahan'i Betlehema"], ["Hira", "82", "He, Zaza mahasambatra"], ["Hira", "83", "Ry Jeso ô! Hianao no mahavonjy"], ["Hira", "84", "He ! Be ny hasoavana"], ["Hira", "85", "Avelao isika izay te ho tia"], ["Hira", "86", "Jereo ny Mpamonjy, izay miakatra"], ["Hira", "87", "Nitomany ny Mpamonjy"], ["Hira", "88", "'Lay ora tao Getsemane"], ["Hira", "89", "He mijaly ny Mpamonjy"], ["Hira", "90", "Tsy haiko ny milaza re"], ["Hira", "91", "O! Fitiavan-dalina"], ["Hira", "92", "Ry voasatro-tsilo, ry voakapoka"], ["Hira", "93", "Nampalahelo mafy re"], ["Hira", "94", "Golgota no jereo"], ["Hira", "95", "Ny hazo nijalianao ry Jeso Tomponay"], ["Hira", "96", "Ilay havoana natao hoe: Kalvary"], ["Hira", "97", "'Lay fonao tia tao Gologota"], ["Hira", "98", "Indro ny Tompo Jesosy, jereo"], ["Hira", "99", "Ry fitiavan'i Jesosy"], ["Hira", "100", "Moa mba efa nisy va fahoriana toy izao?"], ["Hira", "101", "Ny hazo fijaliana"], ["Hira", "102", "Reharehako ny hazo"], ["Hira", "103", "Ny hazo fijaliana"], ["Hira", "104", "Raha mijery ny hazo"], ["Hira", "105", "Tsinjovy ilay havoana"], ["Hira", "106", "Indro ny fitiavana nijaly"], ["Hira", "107", "Maniry mafy aho"], ["Hira", "108", "Ny hazo fijalianao"], ["Hira", "109", "Nahafoy ny aiko Aho"], ["Hira", "110", "Nomeko ho anao"], ["Hira", "111", "Indro ny Mpamonjy"], ["Hira", "112", "Tsy ny hahazo zavatra"], ["Hira", "113", "Jeso, Zanahary!"], ["Hira", "114", "Jeso no niala aina"], ["Hira", "115", "Jeso Tompo lehibe"], ["Hira", "116", "Miaingà, ry fo ny saina"], ["Hira", "117", "O, ry Zanak'ondry"], ["Hira", "118", "Mba jereo ny zanakondry"], ["Hira", "119", "Hianao ry Tompon'aiko"], ["Hira", "120", "Ry mino ô, avia re!"], ["Hira", "121", "Ry Jesosy, ampombay"], ["Hira", "122", "Hitako izao, sakaiza"], ["Hira", "123", "Velona Jesosy"], ["Hira", "124", "Nitsangana ny Tompo"], ["Hira", "125", "Indro, Jeso velona"], ["Hira", "126", "Endrey izato fahasambarana"], ["Hira", "127", "Tahaka ny masoandro miseho"], ["Hira", "128", "Efa velona ny Tompo"], ["Hira", "129", "Any naraina"], ["Hira", "130", "Hobio, ry olombelona!"], ["Hira", "131", "Tonga ny andro malaza"], ["Hira", "132", "Indro fa velona"], ["Hira", "133", "Efa namangy ny olony"], ["Hira", "134", "Mifaly tokoa ny foko izao"], ["Hira", "135", "Foana ny fasanao"], ["Hira", "136", "Ry Jeso Tompon'aina!"], ["Hira", "137", "Vita izao ny fandresena"], ["Hira", "138", "'Ty no andro maharavo"], ["Hira", "139", "He! Vita re ny ady izao!"], ["Hira", "140", "Haleloia, Haleloia!"], ["Hira", "141", "Efa resy izao na dia ny fasana aza"], ["Hira", "142", "Tafatsangana tokoa"], ["Hira", "143", "Vita izao ny fandresena"], ["Hira", "144", "O! Avia mba hidera"], ["Hira", "145", "Efa velona tokoa"], ["Hira", "146", "Anao ny dera, ry Zanaky ny Ray"], ["Hira", "147", "Lasa ny Mpanavotsika"], ["Hira", "148", "Ry varavaran-danitra ô!"], ["Hira", "149", "Efa lasa Jeso Tompo"], ["Hira", "150", "He! Tsara ny fonenanao"], ["Hira", "151", "Miakara, miakara"], ["Hira", "152", "Niakatra ao an-danitra"], ["Hira", "153", "Ao an-dapany, Jesosy"], ["Hira", "154", "Izao Jesosy Tompontsika"], ["Hira", "155", "An-tsezam-panjakany"], ["Hira", "156", "Jeso Mpanjaka tokana"], ["Hira", "157", "Hobio, ry tra-bonjy"], ["Hira", "158", "Raha afaka entana aho aty"], ["Hira", "159", "Satrohy voninahitra"], ["Hira", "160", "Kristy Mpanjaka"], ["Hira", "161", "Mivelatra eo imasiko"], ["Hira", "162", "Amen, Jeso no Mpifehy"], ["Hira", "163", "He Jesosy Tokintsika"], ["Hira", "164", "Jesosy irery ihany"], ["Hira", "165", "Haleloia ! miderà, asandrato"], ["Hira", "166", "Derao ny Tompo lehibe"], ["Hira", "167", "Midera ny Anaranao"], ["Hira", "168", "Ry Jeso! Ny Anaranao"], ["Hira", "169", "Ry Tompo Andriamanitra mpanao izao rehetra izao"], ["Hira", "170", "Ry Jeso, ny fitiavanao no ifalianay"], ["Hira", "171", "Jeso Mpanjaka malaza"], ["Hira", "172", "Hoderaiko lalandava Jeso 'lay Mpanavotro !"], ["Hira", "173", "Hosana no asandratray ho an'i Jesosy"], ["Hira", "174", "Fanahy Masina ô ny hevitray izao"], ["Hira", "175", "Avia, Fanahy ô, fanahy Masino ô"], ["Hira", "176", "Avia Fanahy Masino ô, midina eto aminay"], ["Hira", "177", "Ry Fanahy Mpanazava mitariha anay izao"], ["Hira", "178", "Avia Fanahy ô, midina Hianao"], ["Hira", "179", "Ny Fanahy Masina efa tonga tokoa"], ["Hira", "180", "Ny Tompo, raha vao nanao veloma ny taty"], ["Hira", "181", "Fanahy Mpanazava"], ["Hira", "182", "Ny Pentekosta tonga izao"], ["Hira", "183", "Midina, ry Fanahy ô!"], ["Hira", "184", "Fanahy Mpanazava anay!"], ["Hira", "185", "O! Ry Fanahin'ny Ray ao ambony"], ["Hira", "186", "Fanahy, Mpanavao anay"], ["Hira", "187", "Ny lanitra sokafinao"], ["Hira", "188", "Ry Fanahin'aina"], ["Hira", "189", "Ô, ry Fanahy Masina ô"], ["Hira", "190", "Ry Fanahy mpanazava"], ["Hira", "191", "Ny Teny sy Fanahinao"], ["Hira", "192", "Andriananahary, aba Ray"], ["Hira", "193", "Tahio, re, ny teninao"], ["Hira", "194", "Andriananahary ô"], ["Hira", "195", "Andriamanitra Ray"], ["Hira", "196", "Ry Rainay ao an-danitra ô"], ["Hira", "197", "Haleloia, deraina"], ["Hira", "198", "Isaoranay Jehovah"], ["Hira", "199", "Misaora! Misaora an'i jehovah"], ["Hira", "200", "Rainay ô Masina!"], ["Hira", "201", "Midina, Tomponay !"], ["Hira", "202", "Ry Ray malala ô!"], ["Hira", "203", "Ry Rainay be fitia"], ["Hira", "204", "Mamy ny fitianao"], ["Hira", "205", "Ny Teninao rehetra"], ["Hira", "206", "Ny Teny masinao Jehovah Tompo ô"], ["Hira", "207", "Mamy ny Teninao"], ["Hira", "208", "Ny teny masinao torina hatrizao"], ["Hira", "209", "Jesosy tena kiady"], ["Hira", "210", "Zava-tsoa tokoa ny fitsipikao"], ["Hira", "211", "Ilay Boky 'zay nodorana"], ["Hira", "212", "Velona sy mahery"], ["Hira", "213", "Ry fanahy mangetaheta"], ["Hira", "214", "Finaritra, ry Tompo ô!"], ["Hira", "215", "Ny teny masina sy to"], ["Hira", "216", "Ny teninao ry Tompo ô"], ["Hira", "217", "Ry Jesosy Tomponay!"], ["Hira", "218", "Mba miangavy, Tompo ô!"], ["Hira", "219", "Ry Mpampianatra mahay"], ["Hira", "220", "Ry Jeso Tompo, Avotray"], ["Hira", "221", "Mivory eto izahay"], ["Hira", "222", "Ry Lela afo Masina"], ["Hira", "223", "Mba avia, malakia"], ["Hira", "224", "Tafavory izahay ka manatona Anao"], ["Hira", "225", "Aty an-tranonao izao"], ["Hira", "226", "Tompo ô, mba te hihaona"], ["Hira", "227", "Eto afovoanay"], ["Hira", "228", "Tafangona aty indray"], ["Hira", "229", "Jesosy ô! Mba hasoavinao"], ["Hira", "230", "Mba trotroy ny olona ory"], ["Hira", "231", "Ry Tomponay Tsitoha"], ["Hira", "232", "Ny alahady andronao"], ["Hira", "233", "O! Ray Malala, asehoy"], ["Hira", "234", "Mahery Ianao"], ["Hira", "235", "Tafavory izahay"], ["Hira", "236", "Avia, Tomponay! Atrehonao 'zahay"], ["Hira", "237", "Ry Jehovah Tomponay! Tafavory izahay"], ["Hira", "238", "Mivory eto izahay"], ["Hira", "239", "Ry Jeso! Vory izahay"], ["Hira", "240", "Alahady, andro tsara,"], ["Hira", "241", "Ry Jeso ô! Midina"], ["Hira", "242", "Misaotra Anao 'zahay, ry Ray!"], ["Hira", "243", "Mivory eto izahay, handre"], ["Hira", "244", "Ry Jeso! Mba henoinao"], ["Hira", "245", "Ray ô! Asehoinao"], ["Hira", "246", "Zazakely entinay mba hatao batisa"], ["Hira", "247", "Ry Tompo ô! Tsinjovinao"], ["Hira", "248", "Nitondra ny zaza ny reny"], ["Hira", "249", "Tompon'ny lanitra ô! Mba tahio"], ["Hira", "250", "Atolotray hatao batisa"], ["Hira", "251", "Ry Jeso Zana-Janahary"], ["Hira", "252", "Mba avelao ny zaza"], ["Hira", "253", "Avia, ry Mpanavotra"], ["Hira", "254", "Avia, ry mangetaheta ô"], ["Hira", "255", "Ny ran'ny Zanak'ondry latsaka"], ["Hira", "256", "Mivoaka ao Golgota"], ["Hira", "257", "Ry Jesosy ô! indreto"], ["Hira", "258", "Manaraka ny hafatrao"], ["Hira", "259", "Ny latabatrao, ry Jeso,"], ["Hira", "260", "Ry Kristy ô! malalako"], ["Hira", "261", "Ankehitrio no isehoanao"], ["Hira", "262", "Indreto izahay"], ["Hira", "263", "Mandrenesa ry sofina"], ["Hira", "264", "He! mahagaga anay"], ["Hira", "265", "Ny fitiavanao"], ["Hira", "266", "Ry Jeso Tompo, Ianao"], ["Hira", "267", "He, ny andon'ny maraina"], ["Hira", "268", "Jesosy no Mpiandry ny fiangonanay"], ["Hira", "269", "He ! tianay ny monina eto"], ["Hira", "270", "Ry Tompo Izay nanangona"], ["Hira", "271", "Mba mivavaha raha vao maraina"], ["Hira", "272", "Faly izahay nandre"], ["Hira", "273", "He! vokatra ny tany"], ["Hira", "274", "Tao an-tany karankaina"], ["Hira", "275", "Raisonao, ry Tompo soa"], ["Hira", "276", "Ry Jehovah, Ray Mpahary"], ["Hira", "277", "Indro, Tompo, vory eto"], ["Hira", "278", "Mba ampio, ry Tompo soa"], ["Hira", "279", "Raisonao, ry Tompo soa"], ["Hira", "280", "Ry Tompom-boninahitra"], ["Hira", "281", "Vory eto izahay hihevitra ny asanao"], ["Hira", "282", "Ry Jeso Tompo velona mpiandry sy mpamelona"], ["Hira", "283", "Manan-jara ry Jesosy ny mpanomponao"], ["Hira", "284", "Mangataka aminao ny olonao, ry Tompo"], ["Hira", "285", "Mivory maro eto ‘zahay navotanao"], ["Hira", "286", "Ry Jeso Mpitarika Hendry"], ["Hira", "287", "O! Miaingà izao, ry miaramila soa"], ["Hira", "288", "Sambatra izay voafidy ho mpiasanao"], ["Hira", "289", "Hitsangana izao ‘zahay ry Tompo ô"], ["Hira", "290", "Indreo fa mivory izao"], ["Hira", "291", "Efa tonga zana-dRay Tsitoha hianao"], ["Hira", "292", "Izahay natao batisa"], ["Hira", "293", "Izaho nentina nanatrika"], ["Hira", "294", "Ampio aho, Zanahary ô"], ["Hira", "295", "Miorena mafy tsara"], ["Hira", "296", "Ankehitriny, Jereo, ry Ray!"], ["Hira", "297", "Ry havanay malala!"], ["Hira", "298", "Aina no fetra, ry Tompo mpanjaka"], ["Hira", "299", "Tompo mahery Tsitoha"], ["Hira", "300", "Ny tany izay vangianao"], ["Hira", "301", "He, sahanao, Mpamonjy ô"], ["Hira", "302", "Miandry ao ny Tomponao"], ["Hira", "303", "O mandrosoa, ry mpanaraton’i Jeso"], ["Hira", "304", "He, ali-maizim-pito e!"], ["Hira", "305", "O! miasà, sakaiza"], ["Hira", "306", "Mamafaza voa, ka aza mba malaina"], ["Hira", "307", "Iza no hanompo an'i Jeso soa ?"], ["Hira", "308", "O! miaingà, miasà izao"], ["Hira", "309", "Iza no hitantara ny Tompo Jesosy"], ["Hira", "310", "Misy maro ao an-tsaha mitaraina"], ["Hira", "311", "Miely lavitra any ny olo-marobe"], ["Hira", "312", "Mitoera, ry Jesosy"], ["Hira", "313", "Miantrà ny firenena, ry Jesosy Tomponay !"], ["Hira", "314", "Injany, misy feo!"], ["Hira", "315", "Ry Ziona, mitsangàna, ka mihazavà izao"], ["Hira", "316", "Maizina ny firenena"], ["Hira", "317", "O, ry Rain'ny fahazavana tsy milentika!"], ["Hira", "318", "Mandrosoa, ry mpanarato"], ["Hira", "319", "Mba iraho ny Fanahy ry Jesosy Tompo ô!"], ["Hira", "320", "Manana fiorenana ny fiangonan'i Kristy"], ["Hira", "321", "Ry Jesosy Tomponay"], ["Hira", "322", "Indro, Tompo, misy trano"], ["Hira", "323", "Vory ny mpanomponay"], ["Hira", "324", "Ry Andriananaharinay"], ["Hira", "325", "Ry Jehovah Tomposoa"], ["Hira", "326", "Atreho ny mpanomponao"], ["Hira", "327", "Isaoranay Anao"], ["Hira", "328", "Mba tahio Jeso ô!"], ["Hira", "329", "Saotra, dera no homena"], ["Hira", "330", "Sambatra ny mankato"], ["Hira", "331", "Mba soraty ao am-poko"], ["Hira", "332", "Finaritra ny olonao"], ["Hira", "333", "Hody, Tompo, izahay"], ["Hira", "334", "Sambatra ny sofiko"], ["Hira", "335", "Hody izahay Zanahary!"], ["Hira", "336", "Ampodio izahay, Jehovah"], ["Hira", "337", "Ry Jehovah, Tompo ô!"], ["Hira", "338", "Arovy aho, Tompo"], ["Hira", "339", "Ry Jesosy mba ampio aho ho madio fo"], ["Hira", "340", "Tompo ô, mba hasoavy"], ["Hira", "341", "Tompo ô! ampitandremo"], ["Hira", "342", "Ny fahasoavan'i Jesosy Kristy"], ["Hira", "343", "Ry Jeso Tompo soa"], ["Hira", "344", "Fiadanana be"], ["Hira", "345", "Mba tarihonao, ry Raiko"], ["Hira", "346", "Ny teninao, Jehovah ô!"], ["Hira", "347", "Derao Andriamanitra"], ["Hira", "348", "Andriamanitra tahio ny mihaino"], ["Hira", "349", "Dera re, laza anie"], ["Hira", "350", "Hianao ry Ray no mibaiko"], ["Hira", "351", "Tsy hangina re ny hoby noho hianao ry Ziona"], ["Hira", "352", "Fantatrao va ny Mpamonjy"], ["Hira", "353", "Mba sainonao ange sao tsy mba fantatrao"], ["Hira", "354", "Ny Mpamonjy no mitady fihavanana aminao"], ["Hira", "355", "Ry namako mahantra, manaram-po izao"], ["Hira", "356", "Ry mpanota, mihevera"], ["Hira", "357", "Efa tonga aty izao"], ["Hira", "358", "He, ry namako mahantra"], ["Hira", "359", "Tsy renao va ny feon'ny Ray ?"], ["Hira", "360", "Mba hevero, ry mpanota!"], ["Hira", "361", "Manatona, ry malala!"], ["Hira", "362", "Tsy fantatrao va Ilay namonjy anay?"], ["Hira", "363", "Ry olo-mahantra"], ["Hira", "364", "Ry mpanota! Ry mpanota!"], ["Hira", "365", "He, ry mpanota ana, sasatra"], ["Hira", "366", "Andeha ry hava-malala"], ["Hira", "367", "Ry zanako mania!"], ["Hira", "368", "Manatòna, ry mpanota"], ["Hira", "369", "Faingàna, ry hava-malala"], ["Hira", "370", "Mba henoy ny feon'i Jeso"], ["Hira", "371", "Mankanesa,ry mpanota"], ["Hira", "372", "Ry tany ô, ry tany ô"], ["Hira", "373", "Moa isaoranao ny Tompo"], ["Hira", "374", "Hevero, ry andevom-pahotana"], ["Hira", "375", "Raha mangoraka ny fo"], ["Hira", "376", "Mpanota ory sy mahantra"], ["Hira", "377", "Tsy mba hisy tonga ary an-danitra"], ["Hira", "378", "Ho aiza, ho aiza izao hianao"], ["Hira", "379", "Torotoro va ny fonao"], ["Hira", "380", "Mba mifohaza re, henoy izao"], ["Hira", "381", "He ny fiantsoana"], ["Hira", "382", "Ry olo-matory ô, mba mifohaza"], ["Hira", "383", "O, ry mpanota aza mandà"], ["Hira", "384", "Ry olom-bery, tsy ho very foana ny andronao"], ["Hira", "385", "Ny Mpamonjy be fitia"], ["Hira", "386", "He, Jesosy Tompo soa"], ["Hira", "387", "Ampihetsehin'inona izao ireo vahoaka"], ["Hira", "388", "Tsy maintsy hateraka indray hianao"], ["Hira", "389", "Ny perla madio, ny perla vaovao"], ["Hira", "390", "He, Jesosy Tomponao"], ["Hira", "391", "Mpanota ô, mba mihevera tsara"], ["Hira", "392", "O mba raiso izao, misy lovanao ao"], ["Hira", "393", "Misy havana ao ala-trano ao"], ["Hira", "394", "O! avia ry mpanota"], ["Hira", "395", "Modia, modia, ô, ry mpanota ô!"], ["Hira", "396", "Aizan'ny lanitra hianao"], ["Hira", "397", "Ry olona mbola tamana amin-dratsy"], ["Hira", "398", "Iza no hiara-dia"], ["Hira", "399", "Ny sento ajanony, ry malahelo ô!"], ["Hira", "400", "Tompo Tsitoha, izahay mifona"], ["Hira", "401", "Izaho nivily, ka simba ny fo"], ["Hira", "402", "Ory sady mitomany"], ["Hira", "403", "Ry Jeso Tompo tsara ô"], ["Hira", "404", "Ny fasika amoron'ny rano"], ["Hira", "405", "Jesosy Kristy Tompo ô"], ["Hira", "406", "Manenina aho, Ray masina ô"], ["Hira", "407", "O, ry Raiko, Izay malala"], ["Hira", "408", "Jehovah, Ray mahari-po"], ["Hira", "409", "Ry zaza mpiodina, mba miverena"], ["Hira", "410", "Ry Jeso ô! Jereo"], ["Hira", "411", "Ry Zanahary Tomponay"], ["Hira", "412", "Jehovah Tompo ô!"], ["Hira", "413", "Ry Mpamonjy, Tompo soa"], ["Hira", "414", "Jeso, Vatolampinay"], ["Hira", "415", "Mifona aminao izahay"], ["Hira", "416", "Mamindrà fo amiko"], ["Hira", "417", "Nandao Anao ela aho"], ["Hira", "418", "Amorony fo madio"], ["Hira", "419", "Ry Raiko ô! Ry Raiko ô!"], ["Hira", "420", "Ry Raiko feno antra"], ["Hira", "421", "Andriamanitra ô, Ray Mpamindra fo"], ["Hira", "422", "Ry Andriananaharinay"], ["Hira", "423", "He! Maharavoravo"], ["Hira", "424", "Tsaroako dia tsaroako"], ["Hira", "425", "Ny ratsy efa tiako"], ["Hira", "426", "Nanatona Anao, Mpanavotra ô,"], ["Hira", "427", "Ho vavolombelonao"], ["Hira", "428", "Reko izao ry Tompo"], ["Hira", "429", "Inty ny olonao, Jeso Tompo ô"], ["Hira", "430", "Endrika sariaka"], ["Hira", "431", "Na be no mahareraka"], ["Hira", "432", "Mandra-piavin'ny Tompo"], ["Hira", "433", "Mba taominao ny fo izao"], ["Hira", "434", "Ny foko, ry Mpamonjy"], ["Hira", "435", "Iza no hanoa ny Tompo lehibe ?"], ["Hira", "436", "Ny foko, ry Jehovah ô!"], ["Hira", "437", "Ry Jeso Kristy Tompo"], ["Hira", "438", "Avia, Jehovah Tomponay"], ["Hira", "439", "Mba taomy aho e"], ["Hira", "440", "Ry Kristy ô, Mpanjakako!"], ["Hira", "441", "Raiso aho, Tompo ô"], ["Hira", "442", "Endrey! 'ty fahotana"], ["Hira", "443", "Raiso ho Anao ny foko"], ["Hira", "444", "Ry Raiko feno antra"], ["Hira", "445", "Jeso mora fo indrindra"], ["Hira", "446", "Atolotro Anao ny tenako, ry Raiko"], ["Hira", "447", "Ianao ry Kristy Tompo"], ["Hira", "448", "Ry Tompo ô! Tariho"], ["Hira", "449", "'Njay reko Tompo ô!"], ["Hira", "450", "Jeso Kristy be fiantra"], ["Hira", "451", "Tompo ô! Tsy takatry ny saiko"], ["Hira", "452", "Tompo ô, ovay ny foko"], ["Hira", "453", "Mihirà, ry mponina ao an-danitra"], ["Hira", "454", "Veloma no apetrako"], ["Hira", "455", "Ny androm-pahasoavana"], ["Hira", "456", "He, sambatra ny navelanao"], ["Hira", "457", "Jeso hany iriko"], ["Hira", "458", "Tompo tia ô, midina"], ["Hira", "459", "Jeso Loharanon'aina"], ["Hira", "460", "Ario ny tahotrao"], ["Hira", "461", "Aoka ho an'Andriamanitra"], ["Hira", "462", "Eo an-tananao, ry Raiko!"], ["Hira", "463", "Jehovah no Ampinga"], ["Hira", "464", "Jeso Tompo manan-kery"], ["Hira", "465", "Ry Jeso ô, ry Jeso,"], ["Hira", "466", "Ry Jeso ô ! ry Jeso ô !"], ["Hira", "467", "Mba manampia anay"], ["Hira", "468", "Irinay Jeso tia"], ["Hira", "469", "Jeso ô, Mpitia anay"], ["Hira", "470", "Ny foko, ry Mpamonjy"], ["Hira", "471", "He sambatra aho, Jeso"], ["Hira", "472", "Iriko e, ry Jeso, hitovy Aminao"], ["Hira", "473", "Mombà anay, ry Jeso Tompo ô"], ["Hira", "474", "Jesosy ô, Hianao no faleha"], ["Hira", "475", "Jeso Mpamonjy Mpiandry tokoa"], ["Hira", "476", "Ny eo akaikinao ry Ray no mamiko izao"], ["Hira", "477", "Oram-be mivatravatra arotsahy Tompo ô"], ["Hira", "478", "Ny hirako izao Ray be fitia"], ["Hira", "479", "Jeso no anjarasoa izay mahafa-po tokoa"], ["Hira", "480", "Mamin’ny foko, ry Jeso ô"], ["Hira", "481", "Ry Tompo be fitia !"], ["Hira", "482", "Jehovah ô! Hianao"], ["Hira", "483", "Zanahariko Tsitoha"], ["Hira", "484", "Ireo didinao, Jehovah Ray"], ["Hira", "485", "Moa Jesosy ve tsy ahy?"], ["Hira", "486", "Inona no hahasaraka ahy"], ["Hira", "487", "Fanavaozana izay mahagaga tokoa"], ["Hira", "488", "Na inona na inona hitranga, Jeso !"], ["Hira", "489", "Tena sambatra sy maha-te ho tia"], ["Hira", "490", "Ry Kristiana, andrandrao"], ["Hira", "491", "Inoantsika marina"], ["Hira", "492", "Izaho mino ny Mpamorona"], ["Hira", "493", "Ny loharanom-pamonjena"], ["Hira", "494", "O, ry zanahary"], ["Hira", "495", "Jeso dia tokiko"], ["Hira", "496", "Jeso iankinako"], ["Hira", "497", "Ny tany sy ny lanitra tsy manampetra"], ["Hira", "498", "Ahy va Jesosy Tompon'aina?"], ["Hira", "499", "Inona, re, no atakaloko"], ["Hira", "500", "He! Manda fiarovana"], ["Hira", "501", "Namely mafy loatra"], ["Hira", "502", "Finaritra ny vorona ao an'ala"], ["Hira", "503", "Ry Jeso Tompo tsara ô!"], ["Hira", "504", "Ambarao, ry mpivahiny!"], ["Hira", "505", "Mpivahiny! mba lazao"], ["Hira", "506", "Tsy misy miadana ka afa-po"], ["Hira", "507", "Ranomasi-mampahory"], ["Hira", "508", "Ny sambonkelinay ety"], ["Hira", "509", "Jeso Tompo! Vatolampy."], ["Hira", "510", "Jeso! ny hamarinanao"], ["Hira", "511", "Jeso no Sakaiza tena tia anay"], ["Hira", "512", "He! matoky aho, Tompo"], ["Hira", "513", "Jeso Sakaizanay"], ["Hira", "514", "Ry Jehovah Tomponay!"], ["Hira", "515", "Tsara lova, ry Jeso ô!"], ["Hira", "516", "An-dafin' ny efitra lava sy maina"], ["Hira", "517", "Ny alina ho lasa"], ["Hira", "518", "Rehefa vita ny asako ety"], ["Hira", "519", "Mba maniry hody aho"], ["Hira", "520", "Ny masoandronay"], ["Hira", "521", "Ravoravo re ny foko"], ["Hira", "522", "He, tanim-pahazavana be."], ["Hira", "523", "Te-hifindra"], ["Hira", "524", "Hitsahatra aiza, ry foko, izao ?"], ["Hira", "525", "Vahiny eto isika"], ["Hira", "526", "Jerosalema ambony"], ["Hira", "527", "Nahoana no voageja aty"], ["Hira", "528", "Tsaroako ho avy ny maraina"], ["Hira", "529", "Jesosy no Mpiandry tsara maty tia"], ["Hira", "530", "Fitiavana ranovelona"], ["Hira", "531", "Ry Jeso loharanon'aina"], ["Hira", "532", "Ry Jeso lohan'ny mpandefitra"], ["Hira", "533", "Iray ny Ray Tsitoha"], ["Hira", "534", "Misy didy tena tsara"], ["Hira", "535", "Finaritra ny manome"], ["Hira", "536", "Mifankatiava tsara"], ["Hira", "537", "Endrey ny hamaroan' ny soa"], ["Hira", "538", "Finaritra ny masoko"], ["Hira", "539", "Faly dia faly"], ["Hira", "540", "Hitako ny làlan-tsara"], ["Hira", "541", "He, izany hira manako re"], ["Hira", "542", "Jehovah no anjarako"], ["Hira", "543", "Mihoby ny fanahiko"], ["Hira", "544", "Misaora an'i Jehovah"], ["Hira", "545", "Endrey izany hafaliana"], ["Hira", "546", "Haleloia, Haleloia!"], ["Hira", "547", "Ry Jeso Masoandronay ô!"], ["Hira", "548", "He, Jehovah no Mpiandry ahy"], ["Hira", "549", "Jesosy no asandratro"], ["Hira", "550", "Ry Tompo ô, ny tany maina"], ["Hira", "551", "Tsy lany fahoriana"], ["Hira", "552", "Ry foko ô, mba atolory"], ["Hira", "553", "Any an-danitra ambony"], ["Hira", "554", "Ry Tompo mahavonjy ô"], ["Hira", "555", "Rahoviana no ho lany"], ["Hira", "556", "Ny paradisa an-tany"], ["Hira", "557", "Raha manahy ny fanahy"], ["Hira", "558", "Ity fonenana ity"], ["Hira", "559", "He, vetivety ny aty an-tany"], ["Hira", "560", "Mpivahiny aho eto"], ["Hira", "561", "Raha maizina ny lalana"], ["Hira", "562", "Miandry ao ambony"], ["Hira", "563", "Ry mana-manjo"], ["Hira", "564", "Tsy hita izay androko sisa aty"], ["Hira", "565", "Mandrahona ny andronay"], ["Hira", "566", "Raha mafy ny manjo"], ["Hira", "567", "Aza malahelo"], ["Hira", "568", "Ry fanahy ory"], ["Hira", "569", "Indrisy ry sakaiza ory fo"], ["Hira", "570", "Mafy ny alon-drano izao"], ["Hira", "571", "Raha misy mampahory"], ["Hira", "572", "Jereo ny fahorianay"], ["Hira", "573", "Mahereza ry sakaiza"], ["Hira", "574", "Aza kivy hianao"], ["Hira", "575", "Ry Jeso ô! Sakaiza"], ["Hira", "576", "Ry Sakaizan' ny mpanota"], ["Hira", "577", "Jeso Sakaizanay"], ["Hira", "578", "Lohasahan-dranomaso"], ["Hira", "579", "Aza mba mandao ahy ry Mpamonjy ô"], ["Hira", "580", "Ry be fiantra sy be indrafo"], ["Hira", "581", "Aiza re no hahitako izay hampionona ny fo"], ["Hira", "582", "Ry Jeso ô tahio izahay aty am-pandehananay"], ["Hira", "583", "Mba tarihonao Tompo ô izahay"], ["Hira", "584", "Arovy ny fanahinay Andriamanitra"], ["Hira", "585", "Mahantra aho Tompo ô ka mba tsarovinao"], ["Hira", "586", "Jesosy Kristy Tompo ô hianao no antenaiko"], ["Hira", "587", "Jehovah Tompo no itokiako"], ["Hira", "588", "Tompo Mpamindra fo mahery sy tsitoha"], ["Hira", "589", "Ry Jesosy Tompoko, izay nanetry tena ô"], ["Hira", "590", "Kristy Tsitoha, Tomponay mahery"], ["Hira", "591", "Ry Jesosy, Izay Mpiahy"], ["Hira", "592", "Be ny mampahory"], ["Hira", "593", "Ry Jeso ô, Mpanjakanay"], ["Hira", "594", "Ry Tompoko malala, mpiandry tsara ô"], ["Hira", "595", "Ry Raiko ô ! Mba raiso ny tanako"], ["Hira", "596", "Indreto izahay mitomany"], ["Hira", "597", "Ô ry Jesosy Mpamonjy mahery"], ["Hira", "598", "Omeo mba handramako"], ["Hira", "599", "O, Ry Jesosy mifaly ny foko"], ["Hira", "600", "Ry Raiko ô!"], ["Hira", "601", "Misaotra Anao, Jesosy ô!"], ["Hira", "602", "Ry Andriamanitry ny famonjena"], ["Hira", "603", "He sambatra Jesosy ô"], ["Hira", "604", "Ento aho ry Jehovah"], ["Hira", "605", "Jeso Hery mahavonjy"], ["Hira", "606", "O, ry Raiko Izay mpandahatra"], ["Hira", "607", "Jeso no mpiambina antsika"], ["Hira", "608", "He, miandrandra Anao,"], ["Hira", "609", "Hianao Jehovah Tompo!"], ["Hira", "610", "Ny foko, ry Jehovah ô!"], ["Hira", "611", "Jehovah Ray Malala ô"], ["Hira", "612", "Ry Ray mpiaro lehibe"], ["Hira", "613", "Mpiandry lehibe!"], ["Hira", "614", "O! Ray jereo ny zanakao!"], ["Hira", "615", "Ry Jehovah Ray mahery!"], ["Hira", "616", "Rainay be fitia!"], ["Hira", "617", "Aza manadino ahy"], ["Hira", "618", "Eny, Raiko! Mba tariho"], ["Hira", "619", "Ry Raiko ô! Tariho ny zanakao,"], ["Hira", "620", "Zanahary, Ray mahery"], ["Hira", "621", "Ry Jeso be fitia!"], ["Hira", "622", "Mba tantano Raiko ô!"], ["Hira", "623", "Mba omeo ahy"], ["Hira", "624", "Jeso ô, Mpiandry tsara!"], ["Hira", "625", "Mpamonjy soa malala ô"], ["Hira", "626", "Jeso Tompo, mamindrà fo"], ["Hira", "627", "Vimbino tsara izahay"], ["Hira", "628", "Ry Mpamonjy olom-bery!"], ["Hira", "629", "Ry Jeso Mpamonjy, Mpanavotra anay!"], ["Hira", "630", "Ry Jesosy mba tantano"], ["Hira", "631", "Ry Jesosy Tompo tsara"], ["Hira", "632", "Ampianaro aho, Tompo, mba hiambina"], ["Hira", "633", "Izaho tsy mba mahalala"], ["Hira", "634", "Ny làlana izay nataon'Andriamanitra"], ["Hira", "635", "Aina no fetra ry Jesosy Tompo"], ["Hira", "636", "Hianao ry Jeso ô"], ["Hira", "637", "Mahareta, mahareta,"], ["Hira", "638", "Ry Jeso Mpamonjy malala"], ["Hira", "639", "Ry miaramila! Mandrosoa izao"], ["Hira", "640", "Misy fahavalo maro"], ["Hira", "641", "Ry kapiteny, be ny ady manjo"], ["Hira", "642", "Hitako izao, sakaiza!"], ["Hira", "643", "O! mandrosoa mba ho tena mpandresy"], ["Hira", "644", "Matahora mangovita"], ["Hira", "645", "Jesosy Kapiteninay,"], ["Hira", "646", "Na aiza no alehako"], ["Hira", "647", "He! Sarotra ny lalam-pamonjena"], ["Hira", "648", "Miambena izao,"], ["Hira", "649", "Ry mino miambena re,"], ["Hira", "650", "Miambena mivavaha, fa tsy fantatrao"], ["Hira", "651", "Jeso, ampio izahay mba handresy"], ["Hira", "652", "O, ry Jesosy, omeo ny hery,"], ["Hira", "653", "Sakaiza, raha tia"], ["Hira", "654", "Mba faingàna re, ry mino"], ["Hira", "655", "Kristy miantso antsika hiady"], ["Hira", "656", "Maty malala, ka ory ny fo!"], ["Hira", "657", "Lasa re ilay nazoto"], ["Hira", "658", "Tonga ny fahafatesana!"], ["Hira", "659", "Ry hava-malala misaona"], ["Hira", "660", "Sambatra ny nodimandry"], ["Hira", "661", "He, lasa ny zaza malalan'ny fo!"], ["Hira", "662", "O, ry Mpamonjy avia Hianao"], ["Hira", "663", "He, lasa izao ny malala"], ["Hira", "664", "Nalain'ny Mpahary ity zaza ity"], ["Hira", "665", "Ry mpisaona malahelo"], ["Hira", "666", "Eo ankavanan-dRay Hianao,"], ["Hira", "667", "Zavatra iray ihany"], ["Hira", "668", "Jesosy Tompoko no lalana"], ["Hira", "669", "He, tazako ny lalan-tery,"], ["Hira", "670", "Ny ony tsy miato, fa mitady"], ["Hira", "671", "Ao an-danitra dia ho sambatra"], ["Hira", "672", "O, mamiratra fatratra ery"], ["Hira", "673", "Hevero ny fihaonam-be"], ["Hira", "674", "Ry mpivahiny reraka sy hana"], ["Hira", "675", "Indreo ao an-danitra ny olo-marobe"], ["Hira", "676", "Ny voarain'Andriamanitra ary"], ["Hira", "677", "He! Tazana ao an-danitra"], ["Hira", "678", "Hajao ny olo-masina"], ["Hira", "679", "Moa te-hiara-dia?"], ["Hira", "680", "Aingao ny masontsika"], ["Hira", "681", "Iza moa ireo mitsangana"], ["Hira", "682", "Hianao, Jehovah Tompo"], ["Hira", "683", "Ao am-pitan'ilay lohasaha izay"], ["Hira", "684", "Ao ny lanitra tsara tokoa"], ["Hira", "685", "Matokia mpivahiny!"], ["Hira", "686", "Maniry izahay"], ["Hira", "687", "Ny tranon'ny Raiko Trano madio"], ["Hira", "688", "Misy tany mahafaly"], ["Hira", "689", "Fandalovana aty, lanitra honenako"], ["Hira", "690", "He! Misy re fonenana"], ["Hira", "691", "Ny lapan'Andriamanitra"], ["Hira", "692", "He! Misy tany soa"], ["Hira", "693", "Ao ambony ny lapan'ny Ray"], ["Hira", "694", "Enga ka hanana elatra soa"], ["Hira", "695", "Ary an-koatra ary ilay Paradisa soa"], ["Hira", "696", "Raha ho faty aho"], ["Hira", "697", "Any ambony fonenana tsara"], ["Hira", "698", "Iza re ireto avy"], ["Hira", "699", "Midera Anao ny olo-masina"], ["Hira", "700", "Ao ny andro lehibe"], ["Hira", "701", "Ny hiran'ny lanitra tsara tokoa"], ["Hira", "702", "An-danitra, an-danitra"], ["Hira", "703", "Ry Jehovah Ray Tsitoha"], ["Hira", "704", "Ry olon-kanao fanekena masina"], ["Hira", "705", "Ry Tompo Zanaharinay"], ["Hira", "706", "Izao manatrika Anao"], ["Hira", "707", "Ry Jesosy be fitia"], ["Hira", "708", "Ry Jehovah, Ray Kiady"], ["Hira", "709", "Jehovah ô, mba mihainoa!"], ["Hira", "710", "Nakambanao, ry Tompo ô!"], ["Hira", "711", "Tompo ô, endrey ny fitahiana"], ["Hira", "712", "Raha tsy Jehovah no manao ny trano"], ["Hira", "713", "Miposaka indray ny masoandro"], ["Hira", "714", "Jehovah Zanahary"], ["Hira", "715", "Tonga ny maraina"], ["Hira", "716", "Ry Tompo ô, tahio"], ["Hira", "717", "Andeha raha maraina"], ["Hira", "718", "He torimaso mamy"], ["Hira", "719", "Efa lasan-davitra"], ["Hira", "720", "Lany indray ny andro"], ["Hira", "721", "Ny andro efa lany"], ["Hira", "722", "He, alina ny andro"], ["Hira", "723", "He, alina indray izao"], ["Hira", "724", "Mpamonjy Masoandronay!"], ["Hira", "725", "Alina ny andro"], ["Hira", "726", "Efa hariva Jeso tia!"], ["Hira", "727", "Andriananahary nikarakara anay"], ["Hira", "728", "Atreho ny sakafonay"], ["Hira", "729", "Ry Jehovah Ray Tsitoha"], ["Hira", "730", "O! tahio ny havanay re"], ["Hira", "731", "Enga anie ka homba anao Jeso!"], ["Hira", "732", "Veloma indrindra, ry havana ô!"], ["Hira", "733", "Ny fihaonana an-tany"], ["Hira", "734", "Zanahary ô, tahio ny tanindrazanay !"], ["Hira", "735", "Arovy, Ry Tsitoha"], ["Hira", "736", "Mba tahionao, ry Jehovah!"], ["Hira", "737", "Ry Ray, tahionao i Madagasikara"], ["Hira", "738", "Havaozy, Tompo ô,"], ["Hira", "739", "Ry Jehovah Tompon'aina,"], ["Hira", "740", "He! Ny tany manontolo"], ["Hira", "741", "Jehovah Tompo ô!"], ["Hira", "742", "Zanahary no mahela"], ["Hira", "743", "Ny andronay mandala"], ["Hira", "744", "He! Ny andro mora lasa"], ["Hira", "745", "Henoy ry Jeso Tompo"], ["Hira", "746", "Mifalia ry sakaiza !"], ["Hira", "747", "Haleloia! Sambasamba!"], ["Hira", "748", "Havaozy Tompo ô!"], ["Hira", "749", "Ny taom-baovao dia tonga indray"], ["Hira", "750", "Dera, laza ry Mpanjaka"], ["Hira", "751", "He, vaovao ny taona"], ["Hira", "752", "O, ry Jesosy ny Anaranao"], ["Hira", "753", "Tiako ny hiaraka Aminao"], ["Hira", "754", "Mitsangàna, mandehana"], ["Hira", "755", "O! ry tanora, mba tsarovy"], ["Hira", "756", "Avia, ry sakaiza ô!"], ["Hira", "757", "Tsarovy, ry sakaiza"], ["Hira", "758", "Tsarovy e! rankizy"], ["Hira", "759", "Ry Sakaizan'ny tanora!"], ["Hira", "760", "Aza mba manadino ny ray sy reninao"], ["Hira", "761", "Ry Jeso, Zoky be fitia"], ["Hira", "762", "Modia, modia"], ["Hira", "763", "Tanora ô! Ny Nosindrazanao"], ["Hira", "764", "Tsy mangataka aho Tompo"], ["Hira", "765", "Henoy ny antson'ny Tompo"], ["Hira", "766", "Jeso Mpanjaka Malaza tokoa"], ["Hira", "767", "Ry Jeso, Zaza marina ô"], ["Hira", "768", "Endrey! Endrey! Tompo ô!"], ["Hira", "769", "Misy toerana voafidy"], ["Hira", "770", "Hajain'ny saiko, fototry ny aiko"], ["Hira", "771", "Tsinjovinao ny vorona"], ["Hira", "772", "Manatòna, manatòna"], ["Hira", "773", "Hianao, ry Jehovah, no Rainay tokoa"], ["Hira", "774", "Fony Jeso nivahiny"], ["Hira", "775", "Ry Jesosy Tomponay, mamindrà fo aminay"], ["Hira", "776", "Mba ekeo, ry Jeso Tompo izahay madinikao"], ["Hira", "777", "He, zaza marobe tokoa"], ["Hira", "778", "Vory izahay izao"], ["Hira", "779", "Jeso Kristy Tomponay, Jeso Kristy, Avotray"], ["Hira", "780", "He, dera, laza, hery"], ["Hira", "781", "Mijere ry ray sy reny!"], ["Hira", "782", "Lazao, lazao, rankizy"], ["Hira", "783", "He maharavoravo!"], ["Hira", "784", "Jeso be fitia!"], ["Hira", "785", "Izahay ankizy te-hidera Anao"], ["Hira", "786", "Ny teninao Jehovah Izay ianaranay"], ["Hira", "787", "Izay mahakolokolo no manana ny soa"], ["Hira", "788", "Ry Jeso Sakaizan'ny zaza"], ["Hira", "789", "Zaza izahay, ry Jeso ô"], ["Hira", "790", "Jeso ô, Sakaiza tsara"], ["Hira", "791", "Tonga ny hariva"], ["Hira", "792", "Misy zaza marobe"], ["Hira", "793", "Mba tsarovy re rankizy"], ["Hira", "794", "Ry Jesosy tsara ao an-danitra"], ["Hira", "795", "Jeso ô, Sakaizanay"], ["Hira", "796", "Henoy izany hira vao"], ["Hira", "797", "Ry Jeso Zaza masina"], ["Hira", "798", "Izahay zazakely manatona Anao"], ["Hira", "799", "Zaza sambatra tokoa"], ["Hira", "800", "Haleloia asandratray"], ["Hira", "801", "Izaho dia zaza, malemy osa fo"], ["Hira", "802", "Misy ny fonenana"], ["Hira", "803", "Avia ry Fanahy ô, ho eto aminay"], ["Hira", "804", "O, ry Fanahy Masina"], ["Hira", "805", "Izao rehetra izao dia mankalaza Anao"], ["Hira", "806", "Avia ry zaza, avia izao"], ["Hira", "807", "Manatona re, rankizy"], ["Hira", "808", "Eo an-tratranao Jesosy"], ["Hira", "809", "Jeso Sakaizan'ny zaza, Tompo tokoa"], ["Hira", "810", "Tompo, manampia ny mpianatrao"], ["Hira", "811", "O, rankizy izay mivory"], ["Hira", "812", "Ry Jeso Zokinay ô"], ["Hira", "813", "Tia zaza"], ["Hira", "814", "Tsara re, ny lanitra"], ["Hira", "815", "'Lay ora tao Getsemane"], ["Hira", "816", "Ny lohan'ny eklesia dia Jesosy Tompony"], ["Hira", "817", "Ry Andriamanitra Rainay, mihainoa"], ["Hira", "818", "Ry Zanakondry ô, Mpisolo ny mpanota"], ["Hira", "819", "Andriamanitra Tompo ô, Ray, Fanahy, Zanaka"], ["Hira", "820", "Jeso Kristy Tomponay"], ["Hira", "821", "Rainay ô, Mpamorona"], ["Hira", "822", "Nohariana mba ho tsara ny tontolo"], ["Hira", "823", "Hoderaina tokoa Hianao, ô ry Ray"], ["Hira", "824", "Ry Andriamanitra nahary"], ["Hira", "825", "Raha manjavona ny andro"], ["Hira", "826", "Taona tokana sarobidy"], ["Hira", "827", "Na mamely ny tafiotra lehibe"], ["FF", "1", "Mitsangana ianao ry mino"], ["FF", "2", "He, manolo-tena"], ["FF", "3", "Jeso Vato fehizoro"], ["FF", "4", "Ry Fanahy ô"], ["FF", "5", "Izaho no fananganana ny maty"], ["FF", "6", "Ny teninao"], ["FF", "7", "Tsy hainay ny hangina"], ["FF", "8", "Masoko manganohano"], ["FF", "9", "Isaorana anie Jehovah"], ["FF", "10", "Mivavaka aho satria"], ["FF", "11", "Faly aho"], ["FF", "12", "Am-pelatananao ry Raiko"], ["FF", "13", "Mihirà fihiram-baovao"], ["FF", "14", "Jesoa, apetraka Aminao"], ["FF", "15", "Raiko ô !"], ["FF", "16", "Tsy vitam-po onena"], ["FF", "17", "Ho avy ny maraina"], ["FF", "18", "Afafazo"], ["FF", "19", "Raha Jehovah no Mpiandry"], ["FF", "20", "Jesoa Fitiavana"], ["FF", "21", "Mahatoky ka tokony hekena"], ["FF", "22", "Tsy mendrika ahy"], ["FF", "23", "Andriamanitra ô ! Ry Tompo Zanahary (A.T.Z.)"], ["FF", "24", "Mahereza ! Ny Tompo momba anao"], ["FF", "25", "Ny voadiko"], ["FF", "26", "Jesosy reharehako"], ["FF", "27", "'Lay alim-pamonjena"], ["FF", "28", "Efa voadinikao Andriamanitra ô"], ["FF", "29", "Tsy mba hisy reharehako"], ["FF", "30", "Fo mitambatra ho iray"], ["FF", "31", "Mihirà ry manampofonaina"], ["FF", "32", "Aza avela hahalala"], ["FF", "33", "Inty aho Jesoa !"], ["FF", "34", "Tompo Malala ô !"], ["FF", "35", "Ry Tomponay ô avia"], ["FF", "36", "Mifalia"], ["FF", "37", "Fa tsy misy fahoriana"], ["FF", "38", "Mba todihonao ny lasa"], ["FF", "39", "Faniriako"], ["FF", "40", "La Nuit du Salut"], ["FF", "41", "Jesoa no Mpanavotra"], ["FF", "42", "Moa misy va?"], ["FF", "43", "Aiza moa ianao ?"], ["FF", "44", "Ry Madagasikara soa"], ["FF", "45", "Hira fiderana"], ["FF", "46", "Mba tantanonao, ry Raiko!"], ["FF", "47", "Fiadanana"], ["FF", "48", "Andriamanitra fitiavana Ianao !"], ["FF", "49", "Mifona re ry Ray"], ["FF", "50", "Ianao izay miasa fatratra"], ["FF", "51", "Ry Mpamonjy olom-bery"], ["FF", "52", "Avia! Torio Kristy"], ["FF", "53", "Havaoziko ilay voady"], ["FF", "54", "Finoana, fanantenana, fitiavana"], ["AN", "1", "Masina, masina"], ["AN", "2", "Toy ny diera"], ["AN", "3", "Ny Tompo hajao"], ["AN", "4", "Ary maro"], ["AN", "5", "Indro ny aron'ny mandanao"], ["AN", "6", "Miderà an'i Jehovah"], ["AN", "7", "Tamin'ny andro voalohany"], ["AN", "8", "Mandrakizay ny Anaranao no hoderaiko"], ["AN", "9", "An'i Kristy ny fanjakana"], ["AN", "10", "O! mihobia, ry vahoaka any Ziona!"], ["AN", "11", "O, lanitra! O, tany masina!"], ["AN", "12", "He ny aiko tsy lalaiko"], ["AN", "13", "Akory ny hamaroan'ny asanao"], ["AN", "14", "Haleloia! Iza moa ireo miakanjo fotsy lava"], ["AN", "15", "Voninahitra amin'ny avo indrindra"], ["AN", "16", "Isaoranay Jehovah Tomponay"], ["AN", "17", "Manopy ny masoko ho amin'ny tendrombohitra aho"], ["AN", "18", "Saotra, dera, an'Ilay Mpanjaka Tompo Tsara"], ["AN", "19", "Didy vaovao no omeko anareo"], ["AN", "20", "Endrey ny hatsaran'ny trano"], ["AN", "21", "Jehovah ô! Hianao no Vatolampy"], ["AN", "22", "Jehovah Tomponay ô! Ray mandrakizay"], ["AN", "23", "Hoderaina ny Anaranao, ry Andriamanitra ô"], ["AN", "24", "Miderà ny Tomponao"], ["TS", "1", "Jehovah ô, iza no hitoetra ao amin'ny taberna-kelinao"], ["TS", "2", "Jehovah no Mpiandry ahy"], ["TS", "3", "Andriamanitra anie hamindra fo aminay"], ["TS", "4", "Mihobia ho an'i Jehovah"], ["TS", "5", "Misaora an'i Jehovah, ry fanahiko"], ["TS", "6", "Aoka ho tonga amiko ny famindram-ponao"], ["TS", "7", "Tao amin'ny lalina no niantsoako Anao"], ["TS", "8", "Miderà an'i Jehovah, fa tsara Izy"], ["TS", "9", "Haleloia. Miderà an'i Jehovah, ry any an-danitra"], ["TS", "10", "He! Hianareo rehetra izay mangetaheta"], ["TS", "11", "Midera anao izahay, Andriamanitra ô"], ["TS", "12", "Ry Raiko ô! Tariho"], ["TS", "13", "Avia, aoka isika hihoby ho an'i Jehovah"], ["TS", "14", "Ny \"Amena\" fito"], ["HF", "45", "Kristy Velona"]];
+const LIVRES_CANTIQUE = {Hira:'Hira',FF:'Hira F',AN:'Antema',TS:'Tsanta',HF:'Hira Faneva',Autre:'Autre chant'};
+const LIVRES_BIBLE = ["Genesisy", "Eksodosy", "Levitikosy", "Nomery", "Deoteronomia", "Josoa", "Mpitsara", "Rota", "1Samoela", "2Samoela", "1Mpanjaka", "2Mpanjaka", "1Tantara", "2Tantara", "Ezra", "Nehemia", "Estera", "Joba", "Salamo", "Ohabolana", "Mpitoriteny", "Tononkira", "Isaia", "Jeremia", "Fitomaniana", "Ezekiela", "Daniela", "Hosea", "Joela", "Amosa", "Obadia", "Jona", "Mika", "Nahoma", "Habakoka", "Zefania", "Hagay", "Zakaria", "Malakia", "Matio", "Marka", "Lioka", "Jaona", "Asan'ny Apostoly", "Romana", "1Korintiana", "2Korintiana", "Galatiana", "Efesiana", "Filipiana", "Kolosiana", "1Tesaloniana", "2Tesaloniana", "1Timoty", "2Timoty", "Titosy", "Filemona", "Hebreo", "Jakoba", "1Petera", "2Petera", "1Jaona", "2Jaona", "3Jaona", "Joda", "Apokalypsy"];
+// Périkopa FJKM 2027 (références seulement, aucune parole) : clé MM-JJ, 3 lectures par jour de culte
+const PERIKOPA_2027 = {"01-01":[["Salamo","67","1-7"],["Matio","13","16-17"],["Hebreo","13","20-21"]],"01-03":[["Genesisy","1","26-31"],["Jaona","5","30-38"],["Romana","8","1-4"]],"01-10":[["Deoteronomia","11","1-9"],["Matio","16","13-19"],["Asan'ny Apostoly","19","11-22"]],"01-17":[["Salamo","145","8-21"],["Jaona","6","47-51"],["1Korintiana","11","20-34"]],"01-24":[["Eksodosy","14","1-14"],["Jaona","14","8-11"],["1Jaona","1","1-4"]],"01-31":[["Ezekiela","20","39-44"],["Lioka","7","18-23"],["Apokalypsy","3","14-22"]],"02-07":[["1Samoela","1","21-28"],["Lioka","2","39-52"],["1Timoty","5","1-8"]],"02-14":[["Ohabolana","4","20-27"],["Lioka","8","19-21"],["Kolosiana","3","16-17"]],"02-21":[["Mpitoriteny","5","1-6"],["Matio","7","21-27"],["1Timoty","5","21-25"]],"02-28":[["Genesisy","17","9-14"],["Lioka","2","21-24"],["Kolosiana","2","8-15"]],"03-07":[["Deoteronomia","26","16-19"],["Jaona","4","39-42"],["Romana","8","26-30"]],"03-14":[["Mpitsara","3","7-10"],["Matio","15","21-28"],["2Petera","2","4-16"]],"03-21":[["Zefania","3","14-20"],["Marka","11","1-11"],["Apokalypsy","11","15-19"]],"03-22":[["Genesisy","48","13-22"],["Marka","11","12-14"],["Asan'ny Apostoly","5","19-23"]],"03-23":[["2Tantara","32","16-23"],["Marka","11","15-17"],["Joda","1","1-7"]],"03-24":[["2Mpanjaka","13","4-7"],["Marka","11","18-25"],["Asan'ny Apostoly","13","16-25"]],"03-25":[["Isaia","53","7-9"],["Marka","14","17-25"],["Romana","3","21-26"]],"03-26":[["Salamo","69","13-21"],["Marka","15","33-41"],["Hebreo","7","20-28"]],"03-28":[["Hosea","13","14-15"],["Marka","16","1-8"],["Apokalypsy","1","17-20"]],"04-04":[["Eksodosy","12","29-36"],["Lioka","9","21-27"],["2Korintiana","6","11-18"]],"04-11":[["Mpitsara","5","24-27"],["Lioka","7","36-50"],["1Petera","3","1-7"]],"04-18":[["Deoteronomia","3","1-7"],["Lioka","18","35-43"],["Apokalypsy","12","7-12"]],"04-25":[["Salamo","146","1-10"],["Jaona","7","37-44"],["Hebreo","1","1-4"]],"05-02":[["Ezekiela","37","10-14"],["Jaona","16","16-24"],["Asan'ny Apostoly","1","1-5"]],"05-06":[["2Mpanjaka","2","9-14"],["Jaona","3","9-16"],["Efesiana","4","7-10"]],"05-09":[["1Samoela","26","13-25"],["Matio","10","5-10"],["Romana","8","5-11"]],"05-10":[["Salamo","104","24-35"],["Matio","11","28-30"],["Hebreo","2","1-4"]],"05-11":[["Ezekiela","2","1-10"],["Matio","8","18-22"],["1Korintiana","6","12-20"]],"05-12":[["Deoteronomia","34","5-12"],["Matio","5","1-12"],["Jakoba","4","4-10"]],"05-13":[["Jeremia","17","19-27"],["Matio","12","31-32"],["Titosy","2","6-15"]],"05-14":[["Nomery","11","16-25"],["Matio","22","41-46"],["Romana","14","12-18"]],"05-16":[["Joela","3","1-5"],["Jaona","14","15-17"],["Asan'ny Apostoly","10","44-48"]],"05-23":[["Joela","1","10-20"],["Jaona","1","32-34"],["Asan'ny Apostoly","4","27-31"]],"05-30":[["Tononkira","6","8-12"],["Marka","12","35-37"],["Kolosiana","1","9-14"]],"06-06":[["Genesisy","22","15-19"],["Jaona","6","52-59"],["Asan'ny Apostoly","3","25-26"]],"06-13":[["Ohabolana","4","1-9"],["Matio","6","31-34"],["1Petera","2","11-17"]],"06-20":[["Levitikosy","10","8-11"],["Lioka","21","34-36"],["Efesiana","5","15-21"]],"06-27":[["Salamo","9","7-12"],["Jaona","15","1-8"],["1Petera","5","1-9"]],"07-04":[["1Tantara","23","1-5"],["Matio","10","1-10"],["1Korintiana","12","27-31"]],"07-11":[["Mpitoriteny","11","9-10"],["Jaona","15","11-16"],["1Timoty","4","6-12"]],"07-18":[["Nomery","16","23-35"],["Lioka","10","1-12"],["1Korintiana","14","12-19"]],"07-25":[["Josoa","1","1-9"],["Jaona","14","12-14"],["Asan'ny Apostoly","13","1-5"]],"08-01":[["Deoteronomia","31","1-8"],["Matio","14","24-36"],["Asan'ny Apostoly","4","13-22"]],"08-08":[["Salamo","40","1-10"],["Lioka","12","4-7"],["Asan'ny Apostoly","5","26-32"]],"08-15":[["Isaia","41","8-13"],["Marka","5","35-43"],["Kolosiana","2","4-7"]],"08-18":[["Isaia","21","11-12"],["Jaona","6","22-27"],["1Timoty","3","14-16"]],"08-22":[["Ohabolana","16","1-9"],["Matio","10","16-20"],["Romana","12","9-13"]],"08-29":[["Joba","31","13-23"],["Jaona","16","29-33"],["2Korintiana","4","7-11"]],"09-05":[["Salamo","119","9-16"],["Matio","7","15-20"],["2Petera","2","1-3"]],"09-12":[["Ezekiela","18","23-32"],["Marka","16","12-18"],["2Timoty","4","1-5"]],"09-19":[["Jeremia","28","10-17"],["Marka","7","1-13"],["2Jaona","1","7-11"]],"09-26":[["Deoteronomia","13","2-6"],["Matio","16","5-12"],["2Tesaloniana","2","15-17"]],"10-03":[["Salamo","133","1-3"],["Matio","5","43-48"],["Jakoba","2","1-13"]],"10-10":[["2Tantara","19","4-7"],["Jaona","4","1-10"],["1Korintiana","12","1-13"]],"10-17":[["Nomery","6","1-8"],["Matio","12","46-50"],["Romana","12","1-8"]],"10-24":[["Deoteronomia","1","9-18"],["Lioka","16","19-31"],["1Korintiana","3","1-9"]],"10-31":[["Levitikosy","25","39-46"],["Matio","23","1-12"],["Galatiana","3","23-29"]],"11-07":[["Isaia","35","1-4"],["Matio","24","42-44"],["Romana","5","1-5"]],"11-14":[["Ezekiela","34","1-10"],["Lioka","19","1-10"],["Filipiana","3","17-21"]],"11-21":[["Isaia","52","1-8"],["Jaona","10","1-10"],["1Korintiana","9","15-18"]],"11-28":[["Isaia","50","4-9"],["Marka","7","24-30"],["Hebreo","12","14-17"]],"12-05":[["1Tantara","16","23-27"],["Lioka","19","37-38"],["Apokalypsy","5","13-14"]],"12-12":[["Salamo","119","105-112"],["Matio","21","15-17"],["1Jaona","3","1-6"]],"12-19":[["Salamo","66","1-4"],["Jaona","9","24-38"],["Joda","1","24-25"]],"12-20":[["Josoa","7","16-19"],["Lioka","1","26-29"],["2Petera","1","16-21"]],"12-21":[["Salamo","8","1-9"],["Lioka","1","30-38"],["Efesiana","3","20-21"]],"12-22":[["Salamo","96","1-10"],["Lioka","1","39-50"],["1Timoty","1","17-20"]],"12-23":[["Salamo","24","7-10"],["Matio","1","18-25"],["1Petera","4","10-11"]],"12-24":[["Jeremia","13","15-17"],["Jaona","1","6-13"],["Apokalypsy","7","11-12"]],"12-25":[["Isaia","9","5-6"],["Jaona","1","14-18"],["Galatiana","4","1-7"]],"12-26":[["Isaia","40","1-11"],["Matio","2","19-23"],["2Timoty","1","6-12"]]};
+const TYPES_CHAMP = {lecture:'Teny (lecture)',cantique:'Hira (cantique)',texte:'Texte libre',nom:'Personne'};
 let FAND_LISTE=[];
 let FAND_OUVERT='';
+let FAND_PROG=null;
+
 function fandPeutEcrire(){ return ['pasteur','secretaire'].includes(roleConnecte()); }
 function fandPeutVoir(){ return ['pasteur','secretaire','diacre'].includes(roleConnecte()); }
 function fandDateFr(iso){ const p=String(iso||'').split('-'); return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:String(iso||''); }
-function fandEsc(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function fandEsc(t){ return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function fandNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); }
 function fandMsg(t,err){ const el=document.getElementById('fand-msg'); if(!el) return; el.textContent=t||''; el.style.color=err?'#c0392b':'#1e7e34'; }
+function fandModeleObj(id){ return MODELES_LITURGIE.find(function(m){ return m.id===id; })||null; }
+function fandRemplirModeles(){
+  const s=document.getElementById('fand-modele'); if(!s||s.options.length>1) return;
+  MODELES_LITURGIE.forEach(function(m){ const o=document.createElement('option'); o.value=m.id; o.textContent=m.nom; s.appendChild(o); });
+}
+function fandModeleChoisi(){ const s=document.getElementById('fand-modele'); return s?s.value:''; }
+
+// Programme = liste de points, chacun avec ses champs. Copié depuis le modèle, puis modifiable.
+function fandProgBrut(id){
+  const m=fandModeleObj(id); if(!m) return null;
+  return m.etapes.map(function(e){
+    return {titre:e.titre, champs:(e.champs||[]).map(function(c){
+      if(c.type==='choix') return {type:'choix', libelle:c.libelle, options:c.options.slice(), valeur:c.defaut||c.options[0]};
+      if(c.type==='cantique'||c.type==='lecture') return {type:c.type, libelle:c.libelle, valeurs:[], perikopa:!!c.perikopa};
+      return {type:c.type, libelle:c.libelle, valeur:''};
+    })};
+  });
+}
+function fandProgDepuisModele(id, date){
+  const p=fandProgBrut(id);
+  if(p) fandRemplirPerikopa(p, date);
+  return p;
+}
+// Périkopa : 3 lectures pour la date (2027 seulement). Ne remplit que si le champ est vide.
+function fandPerikopaPour(date){
+  if(!/^2027-\d{2}-\d{2}$/.test(String(date||''))) return null;
+  return PERIKOPA_2027[String(date).slice(5)]||null;
+}
+// Lectures venant d'une périkopa (pas modifiées à la main) : elles peuvent être remplacées si la date change.
+function fandEstAutoPerikopa(valeurs){
+  const cle=JSON.stringify((valeurs||[]).map(function(e){ return [e.livre,e.chapitre,e.versets]; }));
+  return Object.keys(PERIKOPA_2027).some(function(k){ return JSON.stringify(PERIKOPA_2027[k])===cle; });
+}
+function fandRemplirPerikopa(prog, date){
+  const refs=fandPerikopaPour(date);
+  prog.forEach(function(p){ p.champs.forEach(function(c){
+    if(!c.perikopa) return;
+    const vide=(c.valeurs||[]).every(function(e){ return !e.livre && !e.chapitre && !e.versets; });
+    const auto=fandEstAutoPerikopa(c.valeurs);
+    if(!vide && !auto) return;
+    if(refs) c.valeurs=refs.map(function(r){ return {livre:r[0], chapitre:r[1], versets:r[2]}; });
+    else if(auto) c.valeurs=[];
+  }); });
+  return prog;
+}
+// Si la date change alors que le modèle est déjà choisi, on remet la périkopa du nouveau jour (champ vide ou rempli automatiquement).
+function fandDateChangee(){
+  const id=fandModeleChoisi(); if(!id||!FAND_PROG) return;
+  const date=document.getElementById('fand-date').value;
+  fandRemplirPerikopa(FAND_PROG, date);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(date) && !fandPerikopaPour(date)) fandMsg('Pas de périkopa dans la liste pour cette date (liste 2027 seulement) : saisis les lectures à la main.',true);
+  else fandMsg('');
+  fandRenderForme();
+}
+function fandNouvelleEntree(type){
+  return type==='cantique' ? {livre:'Hira',numero:'',titre:'',strophes:'',saisie:''} : {livre:'',chapitre:'',versets:''};
+}
+function fandTexteCantique(e){
+  if(!e.numero && !e.titre) return '';
+  if(e.livre==='Autre') return 'Autre chant : '+(e.titre||'…')+(e.strophes?' ('+e.strophes+')':'');
+  return (LIVRES_CANTIQUE[e.livre]||e.livre)+' '+(e.numero||'…')+(e.titre?' — '+e.titre:'')+(e.strophes?' ('+e.strophes+')':'');
+}
+function fandTexteLecture(e){
+  if(!e.livre && !e.chapitre) return '';
+  return (e.livre||'…')+(e.chapitre?' '+e.chapitre:'')+(e.versets?' : '+e.versets:'');
+}
+function fandValeurTexte(c){
+  if(c.type==='cantique') return c.valeurs.map(fandTexteCantique).filter(Boolean).join(' ; ');
+  if(c.type==='lecture') return c.valeurs.map(fandTexteLecture).filter(Boolean).join(' ; ');
+  return c.valeur||'';
+}
+function fandTexteProg(id, prog){
+  const m=fandModeleObj(id);
+  const L=[m?m.nom:'Culte',''];
+  prog.forEach(function(p,pi){
+    L.push((pi+1)+'. '+(p.titre||'…'));
+    p.champs.forEach(function(c){ L.push('    '+c.libelle+' : '+(fandValeurTexte(c)||'…')); });
+  });
+  if(m){ L.push(''); L.push(m.fin); }
+  return L.join('\n');
+}
+function fandTexteCourant(){
+  const id=fandModeleChoisi();
+  if(id && FAND_PROG) return fandTexteProg(id, FAND_PROG);
+  return document.getElementById('fand-texte').value.trim();
+}
+function fandAfficherModele(id, prog){
+  FAND_PROG = id ? (Array.isArray(prog) ? prog : fandProgDepuisModele(id, (document.getElementById('fand-date')||{}).value)) : null;
+  const bloc=document.getElementById('fand-texte-bloc'); if(bloc) bloc.style.display=id?'none':'';
+  fandRenderForme();
+}
+
+// ── Affichage du programme ──
+function fandRenderForme(){
+  const box=document.getElementById('fand-forme'); if(!box) return;
+  if(!FAND_PROG){ box.innerHTML=''; fandAppliquerDroits(); return; }
+  const ro=!fandPeutEcrire(), dis=ro?' disabled':'';
+  const m=fandModeleObj(fandModeleChoisi());
+  let h='';
+  FAND_PROG.forEach(function(p,pi){
+    h+='<div style="border:1px solid #e0e0e0;border-radius:8px;padding:8px;margin:8px 0;background:#fff;">';
+    h+='<div style="display:flex;gap:6px;align-items:center;"><b>'+(pi+1)+'.</b>'
+      +'<input value="'+fandEsc(p.titre)+'" oninput="fandSetTitrePoint('+pi+',this.value)"'+dis+' style="flex:1;padding:5px;border:1px solid #ccc;border-radius:6px;font-weight:600;">'
+      +(ro?'':'<button type="button" class="btn" style="width:auto;padding:4px 8px;" onclick="fandDeplacerPoint('+pi+',-1)">↑</button>'
+        +'<button type="button" class="btn" style="width:auto;padding:4px 8px;" onclick="fandDeplacerPoint('+pi+',1)">↓</button>'
+        +'<button type="button" class="btn btn-rouge" style="width:auto;padding:4px 8px;" onclick="fandSupprimerPoint('+pi+')">🗑</button>')
+      +'</div>';
+    p.champs.forEach(function(c,ci){
+      h+='<div style="margin:6px 0 2px 18px;"><div style="font-size:12px;color:#555;">'+fandEsc(c.libelle)+'</div>';
+      if(c.type==='choix'){
+        h+='<select onchange="fandSetChoix('+pi+','+ci+',this.value)"'+dis+' style="padding:5px;border:1px solid #ccc;border-radius:6px;">'
+          +c.options.map(function(o){ return '<option'+(o===c.valeur?' selected':'')+'>'+fandEsc(o)+'</option>'; }).join('')+'</select>';
+      } else if(c.type==='texte'||c.type==='nom'){
+        h+='<input value="'+fandEsc(c.valeur)+'" oninput="fandSetTexte('+pi+','+ci+',this.value)"'+dis+' style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #ccc;border-radius:6px;">';
+      } else {
+        c.valeurs.forEach(function(e,vi){ h+=fandLigneEntree(c,e,pi,ci,vi,ro); });
+        if(!ro) h+='<button type="button" class="btn btn-or" style="width:auto;padding:4px 10px;margin-top:4px;" onclick="fandAjouterEntree('+pi+','+ci+')">➕ '+(c.type==='cantique'?'Ajouter un cantique':'Ajouter une lecture')+'</button>';
+      }
+      h+='</div>';
+    });
+    h+='</div>';
+  });
+  if(!ro) h+='<div style="margin-top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><select id="fand-type-nouveau" style="padding:5px;border:1px solid #ccc;border-radius:6px;">'
+    +Object.keys(TYPES_CHAMP).map(function(t){ return '<option value="'+t+'">'+TYPES_CHAMP[t]+'</option>'; }).join('')
+    +'</select><button type="button" class="btn btn-bleu" style="width:auto;" onclick="fandAjouterPoint()">➕ Ajouter un point au programme</button></div>';
+  box.innerHTML=h;
+  fandAppliquerDroits();
+}
+function fandLigneEntree(c,e,pi,ci,vi,ro){
+  const dis=ro?' disabled':'', key=pi+'-'+ci+'-'+vi;
+  const style='padding:5px;border:1px solid #ccc;border-radius:6px;';
+  let h='<div style="display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap;margin:4px 0;">';
+  if(c.type==='cantique'){
+    const livre=e.livre||'Hira';
+    h+='<select onchange="fandChangerLivre('+pi+','+ci+','+vi+',this.value)"'+dis+' style="'+style+'">'
+      +Object.keys(LIVRES_CANTIQUE).map(function(k){ return '<option value="'+k+'"'+(k===livre?' selected':'')+'>'+fandEsc(LIVRES_CANTIQUE[k])+'</option>'; }).join('')+'</select>';
+    const saisie=(e.saisie!==undefined&&e.saisie!=='')?e.saisie:(livre==='Autre'?e.titre:e.numero);
+    h+='<div style="flex:1;min-width:160px;"><input value="'+fandEsc(saisie||'')+'" placeholder="N° ou titre" oninput="fandCherche('+pi+','+ci+','+vi+',this.value)"'+dis+' style="width:100%;box-sizing:border-box;'+style+'">'
+      +'<div id="sg-'+key+'"></div><div id="tt-'+key+'" style="font-size:12px;color:#1D4E7A;">'+(livre!=='Autre'&&e.titre?fandEsc(e.titre):'')+'</div></div>';
+    h+='<input value="'+fandEsc(e.strophes||'')+'" placeholder="strophes" oninput="fandMaj('+pi+','+ci+','+vi+',\'strophes\',this.value)"'+dis+' style="width:90px;'+style+'">';
+  } else {
+    h+='<select onchange="fandMaj('+pi+','+ci+','+vi+',\'livre\',this.value)"'+dis+' style="'+style+'"><option value="">— livre —</option>'
+      +LIVRES_BIBLE.map(function(b){ return '<option'+(b===e.livre?' selected':'')+'>'+fandEsc(b)+'</option>'; }).join('')+'</select>';
+    h+='<input value="'+fandEsc(e.chapitre||'')+'" placeholder="chapitre" oninput="fandMaj('+pi+','+ci+','+vi+',\'chapitre\',this.value)"'+dis+' style="width:80px;'+style+'">';
+    h+='<input value="'+fandEsc(e.versets||'')+'" placeholder="versets (ex. 1-5)" oninput="fandMaj('+pi+','+ci+','+vi+',\'versets\',this.value)"'+dis+' style="width:130px;'+style+'">';
+  }
+  if(!ro) h+='<button type="button" class="btn btn-rouge" style="width:auto;padding:4px 8px;" onclick="fandSupprimerEntree('+pi+','+ci+','+vi+')">✕</button>';
+  return h+'</div>';
+}
+
+// ── Recherche de cantique : numéro → titre, ou texte → propositions ──
+function fandCherche(pi,ci,vi,q){
+  const e=FAND_PROG[pi].champs[ci].valeurs[vi];
+  e.saisie=String(q);
+  const sg=document.getElementById('sg-'+pi+'-'+ci+'-'+vi), tt=document.getElementById('tt-'+pi+'-'+ci+'-'+vi);
+  if(e.livre==='Autre'){ e.titre=String(q); return; }
+  e.numero=''; e.titre='';
+  if(sg) sg.innerHTML='';
+  if(tt) tt.textContent='';
+  const t=String(q).trim();
+  if(!t) return;
+  if(/^\d+$/.test(t)){
+    const k=CANTIQUES_TITRES.findIndex(function(x){ return x[0]===(e.livre||'Hira') && x[1]===t; });
+    e.numero=t;
+    if(k>=0){ e.titre=CANTIQUES_TITRES[k][2]; if(tt) tt.textContent=e.titre; }
+    else if(tt) tt.textContent='Numéro absent de la liste : écrit tel quel.';
+    return;
+  }
+  const qn=fandNorm(t), res=[];
+  for(let k=0;k<CANTIQUES_TITRES.length && res.length<8;k++){ if(fandNorm(CANTIQUES_TITRES[k][2]).indexOf(qn)>=0) res.push(k); }
+  if(res.length && sg){
+    sg.innerHTML=res.map(function(k){ const x=CANTIQUES_TITRES[k];
+      return '<div onclick="fandPrendre('+pi+','+ci+','+vi+','+k+')" style="padding:4px 6px;margin-top:2px;background:#eef3fb;border-radius:6px;cursor:pointer;font-size:12px;">'
+        +fandEsc((LIVRES_CANTIQUE[x[0]]||x[0])+' '+x[1]+' — '+x[2])+'</div>'; }).join('');
+  } else {
+    e.titre=t;
+    if(tt) tt.textContent='Titre écrit tel quel (absent de la liste).';
+  }
+}
+function fandPrendre(pi,ci,vi,k){
+  const e=FAND_PROG[pi].champs[ci].valeurs[vi], x=CANTIQUES_TITRES[k];
+  e.livre=x[0]; e.numero=x[1]; e.titre=x[2]; e.saisie=x[1];
+  fandRenderForme();
+}
+function fandChangerLivre(pi,ci,vi,v){
+  const e=FAND_PROG[pi].champs[ci].valeurs[vi];
+  e.livre=v;
+  e.saisie=(v==='Autre')?(e.titre||''):(e.numero||'');
+  fandRenderForme();
+}
+
+// ── Modifications (sans redessiner, pour ne pas perdre la saisie) ──
+function fandMaj(pi,ci,vi,cle,v){ FAND_PROG[pi].champs[ci].valeurs[vi][cle]=v; }
+function fandSetTitrePoint(pi,v){ FAND_PROG[pi].titre=v; }
+function fandSetChoix(pi,ci,v){ FAND_PROG[pi].champs[ci].valeur=v; }
+function fandSetTexte(pi,ci,v){ FAND_PROG[pi].champs[ci].valeur=v; }
+// ── Structure : points et champs ajoutables, déplaçables, supprimables ──
+function fandAjouterPoint(){
+  // Un point = une section : on choisit son type au moment de l'ajouter (il contient ce champ).
+  const t=(document.getElementById('fand-type-nouveau')||{}).value||'lecture';
+  const c=(t==='cantique'||t==='lecture') ? {type:t,libelle:TYPES_CHAMP[t],valeurs:[]} : {type:t,libelle:TYPES_CHAMP[t],valeur:''};
+  FAND_PROG.push({titre:'Nouveau point', champs:[c]}); fandRenderForme();
+}
+function fandDeplacerPoint(pi,d){
+  const j=pi+d; if(j<0||j>=FAND_PROG.length) return;
+  const tmp=FAND_PROG[pi]; FAND_PROG[pi]=FAND_PROG[j]; FAND_PROG[j]=tmp;
+  fandRenderForme();
+}
+function fandSupprimerPoint(pi){
+  const p=FAND_PROG[pi];
+  const plein=p.champs.some(function(c){ return c.valeur || (c.valeurs && c.valeurs.length); });
+  if(plein && !confirm('Supprimer ce point et ce qu\'il contient ?')) return;
+  FAND_PROG.splice(pi,1); fandRenderForme();
+}
+function fandAjouterEntree(pi,ci){
+  const c=FAND_PROG[pi].champs[ci];
+  c.valeurs.push(fandNouvelleEntree(c.type)); fandRenderForme();
+}
+function fandSupprimerEntree(pi,ci,vi){
+  FAND_PROG[pi].champs[ci].valeurs.splice(vi,1); fandRenderForme();
+}
+
 function fandAppliquerDroits(){
   const ecrit=fandPeutEcrire();
   const t=document.getElementById('fand-texte'); if(t) t.readOnly=!ecrit;
   const d=document.getElementById('fand-date'); if(d) d.disabled=!ecrit;
+  const mo=document.getElementById('fand-modele'); if(mo) mo.disabled=!ecrit;
   const b=document.getElementById('fand-btn-enreg'); if(b) b.style.display=ecrit?'':'none';
   const n=document.getElementById('fand-btn-nouveau'); if(n) n.style.display=ecrit?'':'none';
   const s=document.getElementById('fand-btn-suppr'); if(s) s.style.display=(roleConnecte()==='secretaire'&&FAND_OUVERT)?'':'none';
 }
 function fandRenderListe(){
   const el=document.getElementById('fand-liste'); if(!el) return;
-  if(!FAND_LISTE.length){ el.innerHTML='<p style="font-size:12px;color:#666;margin:0;">Aucun fandaharana enregistré pour le moment.</p>'; return; }
+  if(!FAND_LISTE.length){ el.innerHTML='<p style="font-size:12px;color:#666;margin:0;">Aucun culte enregistré pour le moment.</p>'; return; }
   el.innerHTML=FAND_LISTE.map(function(f){
-    const apercu=String(f.texte||'').split('\n').find(function(l){ return l.trim(); })||'';
+    const m=fandModeleObj(f.modele);
+    const apercu=m?m.nom:(String(f.texte||'').split('\n').find(function(l){ return l.trim(); })||'');
     const actif=f.id===FAND_OUVERT;
     return '<div onclick="fandOuvrir(\''+f.id+'\')" style="padding:8px 10px;border-radius:8px;cursor:pointer;margin-bottom:6px;border:1px solid '+(actif?'var(--bleu)':'#e0e0e0')+';background:'+(actif?'#eef3fb':'#fff')+';">'
-      +'<b>'+fandDateFr(f.id)+'</b> <span style="font-size:11px;color:#888;">'+fandEsc(apercu.trim().slice(0,60))+'</span></div>';
+      +'<b>'+fandDateFr(f.id)+'</b> <span style="font-size:11px;color:#888;">'+fandEsc(String(apercu).trim().slice(0,60))+'</span></div>';
   }).join('');
 }
 function fandOuvrir(date){
   FAND_OUVERT=date;
   const f=FAND_LISTE.find(function(x){ return x.id===date; })||{};
   document.getElementById('fand-date').value=date;
+  document.getElementById('fand-modele').value=f.modele||'';
   document.getElementById('fand-texte').value=f.texte||'';
+  fandAfficherModele(f.modele||'', f.programme||null);
   fandRenderListe(); fandAppliquerDroits(); fandMsg('');
 }
 function fandNouveau(){
   FAND_OUVERT='';
   document.getElementById('fand-date').value='';
+  document.getElementById('fand-modele').value='';
   document.getElementById('fand-texte').value='';
+  fandAfficherModele('');
   fandRenderListe(); fandAppliquerDroits();
-  fandMsg('Nouveau fandaharana : choisis la date, puis colle le texte.');
+  fandMsg('Nouveau culte : choisis la date, puis un modèle ou colle le texte.');
 }
 async function chargerFand(){
   if(!fandPeutVoir()) return;
+  fandRemplirModeles();
   const fs=window._fs, db=window._db;
   if(!fs||!db){ fandMsg("Firebase n'est pas encore connecté.",true); return; }
   try{
@@ -3324,14 +3566,15 @@ async function chargerFand(){
                        .sort(function(a,b){ return b.id.localeCompare(a.id); });
     if(!FAND_OUVERT && FAND_LISTE.length){ fandOuvrir(FAND_LISTE[0].id); return; }
     fandRenderListe(); fandAppliquerDroits();
-  }catch(e){ fandMsg('Impossible de charger les fandaharana : '+e.message,true); }
+  }catch(e){ fandMsg('Impossible de charger les cultes : '+e.message,true); }
 }
 async function fandEnregistrer(){
   if(!fandPeutEcrire()) return;
   const date=document.getElementById('fand-date').value;
-  const texte=document.getElementById('fand-texte').value.trim();
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){ fandMsg('Choisis la date du culte.',true); return; }
-  if(!texte){ fandMsg('Le texte du fandaharana est vide.',true); return; }
+  const modele=fandModeleChoisi();
+  const texte=fandTexteCourant();
+  if(!texte){ fandMsg('Le texte du culte est vide.',true); return; }
   const fs=window._fs, db=window._db;
   if(!fs||!db){ fandMsg("Firebase n'est pas connecté : rien n'a été enregistré.",true); return; }
   const email=((window._auth&&window._auth.currentUser&&window._auth.currentUser.email)||'').toLowerCase();
@@ -3339,15 +3582,18 @@ async function fandEnregistrer(){
     const ref=fs.doc(db,'fandaharana',date);
     const ex=await fs.getDoc(ref);
     const createdBy=(ex.exists()&&ex.data().createdBy)?ex.data().createdBy:email;
-    await fs.setDoc(ref,{date:date,texte:texte,createdBy:createdBy,majPar:email,majLe:new Date().toISOString()});
+    const data={date:date,texte:texte,createdBy:createdBy,majPar:email,majLe:new Date().toISOString()};
+    if(modele && FAND_PROG){ data.modele=modele; data.programme=FAND_PROG; }
+    await fs.setDoc(ref,data);
     FAND_OUVERT=date;
+    document.getElementById('fand-texte').value=texte;
     await chargerFand();
-    fandMsg('✅ Fandaharana du '+fandDateFr(date)+' enregistré.');
+    fandMsg('✅ Culte du '+fandDateFr(date)+' enregistré.');
   }catch(e){ fandMsg('Enregistrement refusé : '+e.message,true); }
 }
 function fandExporter(){
   const date=document.getElementById('fand-date').value;
-  const texte=document.getElementById('fand-texte').value.trim();
+  const texte=fandTexteCourant();
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!texte){ fandMsg('Choisis une date et un texte avant d\'exporter.',true); return; }
   const blob=new Blob([texte+'\n'],{type:'text/plain;charset=utf-8'});
   const a=document.createElement('a');
@@ -3357,16 +3603,43 @@ function fandExporter(){
   const enregistre=(FAND_LISTE.find(function(f){ return f.id===date; })||{}).texte;
   fandMsg('📄 Fichier téléchargé : Fandaharana_'+date+'.txt'+(enregistre===texte?'':' (texte modifié : pense à enregistrer)'));
 }
+function fandImprimer(){
+  const date=document.getElementById('fand-date').value;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){ fandMsg('Choisis la date avant d\'imprimer.',true); return; }
+  const id=fandModeleChoisi();
+  let corps;
+  if(id && FAND_PROG){
+    const m=fandModeleObj(id);
+    corps='<h2 class="t">'+fandEsc(m.nom)+'</h2><p class="d">'+fandEsc(fandDateFr(date))+'</p><ol>'
+      +FAND_PROG.map(function(p,pi){
+        const lignes=p.champs.map(function(c){ return '<div class="c"><span>'+fandEsc(c.libelle)+'</span> : <b>'+fandEsc(fandValeurTexte(c)||'…')+'</b></div>'; }).join('');
+        return '<li><div class="e">'+(pi+1)+'. '+fandEsc(p.titre)+'</div>'+lignes+'</li>';
+      }).join('')+'</ol><p class="fin">'+fandEsc(m.fin)+'</p>';
+  } else {
+    corps='<pre>'+fandEsc(fandTexteCourant())+'</pre>';
+  }
+  const w=window.open('','_blank');
+  if(!w){ fandMsg('Le navigateur a bloqué la fenêtre d\'impression.',true); return; }
+  w.document.write('<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Culte du '+date+'</title><style>'
+    +'@page{size:A4;margin:18mm}body{font-family:Arial,sans-serif;color:#111;background:#fff;font-size:12pt}'
+    +'h2.t{color:#1D4E7A;margin:0}p.d{margin:2px 0 14px;color:#555}ol{padding-left:0;list-style:none}'
+    +'li{margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid #ddd}.e{font-weight:bold;color:#1D4E7A;margin-bottom:3px}'
+    +'.c{margin-left:16px;font-size:11pt}.fin{margin-top:16px;font-style:italic}pre{white-space:pre-wrap;font-family:Arial,sans-serif}'
+    +'</style></head><body>'+corps+'</body></html>');
+  w.document.close(); w.focus(); w.print();
+}
 async function fandSupprimer(){
   if(roleConnecte()!=='secretaire'||!FAND_OUVERT) return;
-  if(!confirm('Supprimer définitivement le fandaharana du '+fandDateFr(FAND_OUVERT)+' ? Ce n\'est pas réversible.')) return;
+  if(!confirm('Supprimer définitivement le culte du '+fandDateFr(FAND_OUVERT)+' ? Ce n\'est pas réversible.')) return;
   try{
     await window._fs.deleteDoc(window._fs.doc(window._db,'fandaharana',FAND_OUVERT));
     FAND_OUVERT='';
     document.getElementById('fand-date').value='';
+    document.getElementById('fand-modele').value='';
     document.getElementById('fand-texte').value='';
+    fandAfficherModele('');
     await chargerFand();
-    fandMsg('Fandaharana supprimé.');
+    fandMsg('Culte supprimé.');
   }catch(e){ fandMsg('Suppression refusée : '+e.message,true); }
 }
 
