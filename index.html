@@ -3300,6 +3300,8 @@ function fandRemplirModeles(){
   const s=document.getElementById('fand-modele'); if(!s||s.options.length>1) return;
   MODELES_LITURGIE.forEach(function(m){ const o=document.createElement('option'); o.value=m.id; o.textContent=m.nom; s.appendChild(o); });
 }
+// La liste des modèles est remplie dès le chargement de la page (et non seulement à l'ouverture de l'onglet).
+document.addEventListener('DOMContentLoaded', fandRemplirModeles);
 function fandModeleChoisi(){ const s=document.getElementById('fand-modele'); return s?s.value:''; }
 
 // Programme = liste de points, chacun avec ses champs. Copié depuis le modèle, puis modifiable.
