@@ -2926,24 +2926,29 @@ button[style*="background:var(--vert)"]{--ob:var(--ciel-o);background:var(--ciel
 <div id="section-fand" style="display:none">
  <div class="card">
   <h3 style="margin:0 0 4px;color:var(--bleu);">📜 Cultes</h3>
-  <p style="font-size:12px;color:#666;margin:0 0 10px;">Le programme d'un culte, un par date. Il est exporté en fichier .txt pour l'application de dépliant.</p>
+  <p style="font-size:12px;color:#666;margin:0 0 10px;">Le programme d'un culte, un par date. Il est envoyé en fichier .json à l'application de dépliant.</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
     <label style="font-size:12px;">Date du culte<br><input type="date" id="fand-date" onchange="fandDateChangee()" style="padding:6px;border:1px solid #ccc;border-radius:6px;"></label>
     <button class="btn btn-or" id="fand-btn-nouveau" style="width:auto;" onclick="fandNouveau()">➕ Nouveau</button>
   </div>
   <div style="margin-bottom:8px;"><label style="font-size:12px;">Modèle de liturgie<br><select id="fand-modele" onchange="fandAfficherModele(this.value)" style="padding:6px;border:1px solid #ccc;border-radius:6px;min-width:260px;"><option value="">— Texte libre (coller) —</option></select></label></div><div id="fand-forme"></div><div id="fand-texte-bloc"><textarea id="fand-texte" rows="18" placeholder="Coller ici le fandaharana envoyé par le pasteur" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:13px;padding:8px;border:1px solid #ccc;border-radius:8px;"></textarea></div>
   <div id="fand-msg" style="font-size:12px;margin:8px 0;min-height:16px;"></div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+  <div style="font-size:11px;color:#666;margin:6px 0 4px;">Culte</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
     <button class="btn btn-bleu" id="fand-btn-enreg" style="width:auto;" onclick="fandEnregistrer()">💾 Enregistrer</button>
-    <button class="btn btn-vert" style="width:auto;" onclick="fandExporter()">📄 Exporter (.txt)</button>
-    <button class="btn btn-or" style="width:auto;" onclick="fandImprimer()">🖨 Imprimer la fiche</button>
-    <button class="btn" style="width:auto;" onclick="fandExporterJson()">🧾 Fichier (.json)</button>
+    <button class="btn btn-rouge" id="fand-btn-suppr" style="width:auto;display:none;" onclick="fandSupprimer()">🗑 Supprimer</button>
+  </div>
+  <div style="font-size:11px;color:#666;margin:10px 0 4px;">Fichier et envoi</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
     <button class="btn" id="fand-btn-charger" style="width:auto;" onclick="document.getElementById('fand-fichier').click()">📂 Charger un fichier</button>
     <input type="file" id="fand-fichier" accept=".json,.txt" style="display:none" onchange="fandChargerFichier(this)">
+    <button class="btn" style="width:auto;" onclick="fandPartager()">📤 Fichier / Partager</button>
     <button class="btn btn-wa" style="width:auto;" onclick="fandWhatsapp()">💬 WhatsApp</button>
-    <button class="btn" id="fand-btn-dossier" style="width:auto;" onclick="fandChoisirDossier()">📁 Dossier Drive</button>
-    <span id="fand-dossier-nom" style="font-size:12px;color:#555;align-self:center;"></span>
-    <button class="btn btn-rouge" id="fand-btn-suppr" style="width:auto;display:none;" onclick="fandSupprimer()">🗑 Supprimer</button>
+    <button class="btn btn-or" style="width:auto;" onclick="fandImprimer()">🖨 Imprimer la fiche</button>
+  </div>
+  <div style="margin-top:10px;font-size:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <button id="fand-btn-dossier" style="font-size:12px;padding:3px 8px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;" onclick="fandChoisirDossier()">📁 Choisir le dossier Drive (ordinateur)</button>
+    <span id="fand-dossier-nom" style="color:#555;"></span>
   </div>
  </div>
  <div class="card"><h4 style="margin:0 0 8px;">Fandaharana enregistrés</h4><div id="fand-liste"></div></div>
@@ -3804,6 +3809,29 @@ function fandWhatsapp(){
   fandMsg('💬 WhatsApp ouvert : choisis le destinataire et envoie.');
 }
 // Export complet (rechargeable) : date, modèle, programme et texte
+// Contenu du fichier .json du culte affiché (date, modèle, programme, texte) ; null si incomplet
+function fandJsonFichier(){
+  const date=document.getElementById('fand-date').value;
+  const texte=fandTexteCourant();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!texte){ fandMsg('Choisis une date et un texte avant d\'exporter.',true); return null; }
+  const modele=fandModeleChoisi();
+  const data={date:date, modele:modele, programme:(modele&&FAND_PROG)?FAND_PROG:null, texte:texte};
+  return {nom:'Fandaharana_'+date+'.json', date:date, contenu:JSON.stringify(data,null,2)};
+}
+// Partager : ouvre le menu de partage du téléphone (Google Drive, WhatsApp…) ; sinon téléchargement
+async function fandPartager(){
+  const f=fandJsonFichier(); if(!f) return;
+  const fichier=new File([f.contenu],f.nom,{type:'application/json'});
+  if(navigator.canShare && navigator.canShare({files:[fichier]})){
+    try{
+      await navigator.share({files:[fichier], title:'Fandaharana '+fandDateFr(f.date), text:'Fandaharana du culte du '+fandDateFr(f.date)});
+      fandMsg('📤 Choisis où envoyer le fichier (Drive, WhatsApp…).');
+    }catch(e){ if(e.name!=='AbortError') fandMsg('Partage impossible : '+e.message,true); }
+  } else {
+    fandExporterJson();
+    fandMsg('Ce navigateur ne peut pas partager directement : le fichier a été téléchargé. Envoie-le ensuite depuis Téléchargements.');
+  }
+}
 function fandExporterJson(){
   const date=document.getElementById('fand-date').value;
   const texte=fandTexteCourant();
